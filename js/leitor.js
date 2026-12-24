@@ -112,7 +112,7 @@ async function salvarRoteiro() { await banco.salvar('roteiros', obra.id + ':' + 
 export async function abrir(o, arquivo, sair) {
   aoSair = sair; obra = o; document.body.classList.add('lendo'); leitor.hidden = false; $('estante').hidden = true
   $('obraTitulo').textContent = o.titulo; situar('Abrindo'); esperar('Abrindo a obra'); falas = []; desenharRoteiro(); $('legenda').hidden = true; leitor.classList.remove('limpo')
-  A.ligar(); A.aquecer().catch(e => recado('Motor de voz: ' + e.message)); prepararTexto()
+  A.ligar(); A.aquecer().catch(e => console.warn('voz', e)); prepararTexto()
   try {
     doc = await abrirArquivo(await arquivo()); o.total = doc.total; o.visto = Date.now()
     $('pagina').max = doc.total; const ehTexto = doc.tipo === 'texto'; folha.hidden = ehTexto; $('prosa').hidden = !ehTexto; $('modo').hidden = ehTexto
@@ -207,7 +207,7 @@ function adiantar(j, q = 3) { for (const f of falas.slice(j, j + q)) gravarAntes
 function marcarTocar(t) { tocando = t; $('tocar').querySelector('use').setAttribute('href', t ? '#i-pausa' : '#i-play'); $('tocar').setAttribute('aria-label', t ? 'Pausar' : 'Dublar'); if (!t) { $('tocar').classList.remove('pensa'); leitor.classList.remove('limpo'); leitor.style.setProperty('--nivel', 0) } else ocultarDepois() }
 export function parar() { vez++; A.parar(); speechSynthesis?.cancel?.(); marcarTocar(false); A.tocarTrilha(null) }
 const dormir = ms => new Promise(r => setTimeout(r, ms))
-let falhas = 0
+let falhas = 0, reserva = false
 export async function rodar() {
   if (!doc) return; const eu = ++vez; A.ligar(); marcarTocar(true); trava()
   if (!falas.length) { const r = roteiroDe(obra, doc, n, { lona: doc.tipo === 'texto' ? null : copiar(arte) }); falas = (await r.catch(() => ({ falas: [] }))).falas; if (eu !== vez) return; desenharRoteiro() }
@@ -225,7 +225,12 @@ async function dizer(f, eu) {
   if (op.trilha) A.tocarTrilha(A.climaDe(f.quem === 'Narrador' && f.emocao === 'Natural' ? '' : f.emocao), op.trilha * .5)
   if (nomeSis) await dizerSistema(f, pr, nomeSis)
   else {
-    $('tocar').classList.add('pensa'); const g = pr.gravar(0); setTimeout(() => adiantar(i + 1), 0); await g; if (eu !== vez) return; $('tocar').classList.remove('pensa')
+    $('tocar').classList.add('pensa'); const g = pr.gravar(0); setTimeout(() => adiantar(i + 1), 0)
+    try { await g } catch (e) { // a história não para: a voz do aparelho assume até o estúdio voltar
+      if (eu !== vez) return; const v = vozesSistema(); if (!v.length) throw e; $('tocar').classList.remove('pensa'); if (!reserva) recado('O estúdio de vozes não abriu. A voz do aparelho assume por enquanto.', 7000); reserva = true
+      return dizerSistema(f, pr, v.find(x => x.localService)?.name || v[0].name)
+    }
+    reserva = false; if (eu !== vez) return; $('tocar').classList.remove('pensa')
     const c = f.caixa ? ((f.caixa[0] + f.caixa[2]) / 2 - .5) : 0
     if (!await A.dublar(pr, f, { pan: f.quem === 'Narrador' ? 0 : c * .9, aoPalavra: k => eu === vez && palavra(f, k), aoNivel: v => leitor.style.setProperty('--nivel', v.toFixed(2)) })) return
   }

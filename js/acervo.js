@@ -1,4 +1,5 @@
 // VozHQ · Acervo: abre pacotes (zip, rar, 7z, tar…) e reconhece repetidas pelo conteúdo, não pelo nome.
+import { abrirZip } from './zip.js'
 import { ext, natural, IMG, ACEITOS, abrirRar } from './arquivos.js'
 const PACOTE = /^(zip|rar|7z|tar|gz|tgz|bz2|tbz2?|xz|txz|cb7|cbt)$/, lixo = /(^|\/)(__MACOSX|\.|Thumbs\.db)/i
 let arq
@@ -6,8 +7,8 @@ async function comArchive() { if (!arq) { arq = (await import('../vendor/libarch
 
 async function listar(nome, f) {
   const c = new Uint8Array(await f.slice(0, 6).arrayBuffer()), e = ext(nome)
-  if (c[0] === 0x50 && c[1] === 0x4b) { const z = await JSZip.loadAsync(f); return Object.values(z.files).filter(x => !x.dir).map(x => ({ nome: x.name, ler: () => x.async('blob') })) }
-  if (c[0] === 0x52 && c[1] === 0x61 && c[2] === 0x72) { const r = await abrirRar(await f.arrayBuffer()); return r.nomes.map(n => ({ nome: n.replace(/\\/g, '/'), ler: () => r.ler(n) })) }
+  if (c[0] === 0x50 && c[1] === 0x4b) return abrirZip(f)
+  if (c[0] === 0x52 && c[1] === 0x61 && c[2] === 0x72 && f.size < 9e8) { const r = await abrirRar(await f.arrayBuffer()); return r.nomes.map(n => ({ nome: n.replace(/\\/g, '/'), ler: () => r.ler(n) })) }
   if (c[0] === 0x1f && c[1] === 0x8b && !/^(tgz)$/.test(e) && !/\.tar\.gz$/i.test(nome)) { const n = nome.replace(/\.gz$/i, ''); return [{ nome: n.split('/').pop(), ler: () => new Response(f.stream().pipeThrough(new DecompressionStream('gzip'))).blob() }] }
   const a = await (await comArchive()).open(new File([f], nome.split('/').pop())); if (await a.hasEncryptedData().catch(() => false)) { await a.close?.(); throw Error('Pacote com senha') }
   const l = await a.getFilesArray(); return Object.assign(l.map(x => ({ nome: x.path + x.file.name, ler: () => x.file.extract() })), { fechar: () => a.close?.() })
@@ -26,13 +27,13 @@ export async function* expandir(itens, avisar = () => {}, fundo = 0) {
     if (!fundo) avisar.passo?.(k++, fila.length)
     const curto = x.nome.split('/').pop()
     try {
-      if (x.xs) { avisar('Montando ' + curto); yield await juntar(x.nome, x.xs.map(i => ({ nome: i.nome, ler: () => ler(i) }))); continue }
-      const e = ext(x.nome); if (!PACOTE.test(e)) { yield { nome: x.nome, f: await ler(x) }; continue }
+      if (x.xs) { avisar('Montando ' + curto); const fazer = () => juntar(x.nome, x.xs.map(i => ({ nome: i.nome, ler: () => ler(i) }))); yield { ...await fazer(), ler: async () => (await fazer()).f }; continue }
+      const e = ext(x.nome); if (!PACOTE.test(e)) { yield { nome: x.nome, f: await ler(x), ler: () => ler(x) }; continue }
       avisar('Abrindo o pacote ' + curto); const f = await ler(x), l = await listar(x.nome, f), bons = (l.forEach(i => i.nome = i.nome.replace(/^(?:\.\/)+/, '')), l).filter(i => !lixo.test(i.nome)), base = x.nome.replace(/(\.tar)?\.[a-z0-9]+$/i, '')
       try {
         const obras = bons.filter(i => !IMG.test(i.nome) && (ACEITOS.test(i.nome) || PACOTE.test(ext(i.nome)))), im = bons.filter(i => IMG.test(i.nome)), dirs = new Set(im.map(i => i.nome.replace(/[^/]*$/, '')))
         const gibi = /^cb/.test(e) || !obras.length && (dirs.size < 2 || im.length < 6)
-        if (gibi) { if (!im.length) throw Error('Nenhuma imagem ou livro dentro do pacote'); yield /^(cb7|cbt|7z|t|gz|bz|xz)/.test(e) ? await juntar(base, im) : { nome: x.nome, f }; continue }
+        if (gibi) { if (!im.length) throw Error('Nenhuma imagem ou livro dentro do pacote'); yield /^(cb7|cbt|7z|t|gz|bz|xz)/.test(e) ? await juntar(base, im) : { nome: x.nome, f, ler: () => ler(x) }; continue }
         if (fundo > 3) throw Error('Pacotes demais, um dentro do outro')
         const so = bons.every(i => i.nome.split('/')[0] === bons[0].nome.split('/')[0] && i.nome.includes('/'))
         yield* expandir(bons.filter(i => !IMG.test(i.nome) || i.nome.includes('/')).map(i => ({ nome: (so ? x.nome.replace(/[^/]*$/, '') : base + '/') + i.nome, ler: i.ler })), avisar, fundo + 1)

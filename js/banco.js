@@ -7,4 +7,6 @@ export const chaves = l => op(l, 'readonly', s => s.getAllKeys())
 export const salvar = (l, k, v) => op(l, 'readwrite', s => s.put(v, k))
 export const apagar = (l, k) => op(l, 'readwrite', s => s.delete(k))
 export const apagarFaixa = (l, p) => op(l, 'readwrite', s => s.delete(IDBKeyRange.bound(p, p + '\uffff')))
+/** Confere se o navegador ainda grava e lê de verdade. */
+export const saude = async () => { try { const v = Date.now(); await salvar('geral', 'saude', new Blob([String(v)])); return await (await ler('geral', 'saude')).text() === String(v) } catch (e) { console.warn('armazenamento', e); return false } }
 export const persistir = () => navigator.storage?.persist?.().catch(() => {})

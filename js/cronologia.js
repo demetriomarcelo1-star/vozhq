@@ -182,8 +182,11 @@ export function saga(o) {
   r = r && { id: r[0], d: r[1][1].replace('*', ''), mensal: !r[1][1].endsWith('*'), vol: r[1][3] }; if (memo.size > 9000) memo.clear(); memo.set(k, r); return r
 }
 /** Data da publicação original { d: 'AAAA' ou 'AAAA-MM', de }. */
+/** The Amazing Spider-Man (1963): bimestral até o nº 4, depois mensal até o fim dos anos 80. */
+function aranha(o) { if (!/espantoso homem aranha|espetacular homem aranha|amazing spider man/.test(semAc([o.arquivo, o.titulo].join(' '))) || /spectacular|peter parker|(?:19[7-9]|20)\d\d/.test(semAc([o.arquivo, o.titulo, o.serie].join(' ')))) return null; const n = parte(o); return n >= 1 && n <= 325 && Number.isInteger(+n) ? { d: ['1963-03', '1963-05', '1963-07', '1963-09'][n - 1] || somar('1963-10', n - 5), de: 'saga' } : null }
 export function publicada(o) {
   if (o.pub?.d) return o.pub
+  const a = aranha(o); if (a) return a
   const s = !(o.interno?.incerta && !daPasta(o)) && saga(o); if (s) { const n = parte(o); return { d: s.mensal ? somar(s.d, n > 0 && n < 80 ? n - 1 : 0) : s.d, de: 'saga' } }
   return o.ano ? { d: o.ano, de: 'nome' } : null
 }

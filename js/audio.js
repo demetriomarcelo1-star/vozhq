@@ -30,16 +30,24 @@ function worker() {
   w.onmessage = ({ data: d }) => {
     if (d.progresso !== undefined) { estado.progresso = d.progresso; return avisar() }
     const p = espera.get(d.id); espera.delete(d.id); if (!p) return
-    if (d.erro) return p[1](Error(d.erro))
-    if (!estado.vozPronta) { estado.vozPronta = true; estado.progresso = 1; avisar() }
+    if (d.erro) { if (p[2] && p[3] < 2) { espera.set(d.id, p); return religar(d.erro) } return p[1](Error(d.erro)) }
+    if (!estado.vozPronta) { estado.vozPronta = true; estado.progresso = 1; estado.falha = ''; avisar() }
     if (d.custo) estado.custo = estado.custo ? estado.custo * .7 + d.custo * .3 : d.custo
     p[0](d)
   }
-  w.onerror = e => { for (const p of espera.values()) p[1](Error(e.message || 'Falha no motor de voz')); espera.clear(); w = null }
+  const este = w
+  w.onerror = e => { e.preventDefault?.(); if (w === este) religar(e.message || 'o arquivo da voz não abriu') }
   return w
 }
-const fios = Math.max(1, Math.min(6, (navigator.hardwareConcurrency || 4) - 1))
-const pedir = m => new Promise((ok, no) => { const id = ++seq; espera.set(id, [ok, no]); worker().postMessage({ ...m, id, fios }) })
+let fios = Math.max(1, Math.min(6, (navigator.hardwareConcurrency || 4) - 1))
+const pedir = m => new Promise((ok, no) => { const id = ++seq; espera.set(id, [ok, no, m, 0]); mandar(id, m) })
+function mandar(id, m) { try { worker().postMessage({ ...m, id, fios }) } catch (e) { religar(e.message) } }
+/** Se o motor cair, sobe outro mais leve e refaz os pedidos que ficaram no meio. */
+function religar(motivo) {
+  console.warn('voz', motivo); w?.terminate(); w = null; estado.vozPronta = false; estado.falha = motivo; estado.quedas = (estado.quedas || 0) + 1; fios = Math.max(1, fios >> 1)
+  const p = [...espera]; espera.clear()
+  setTimeout(() => { for (const [id, x] of p) { if (!x[2] || ++x[3] > 2) x[1](Error('Falha no motor de voz: ' + motivo)); else { espera.set(id, x); mandar(id, x[2]) } } }, 700)
+}
 window.vozNativaPronta = (id, erro) => { const p = espera.get(id); espera.delete(id); if (p) erro ? p[1](Error(erro)) : p[0]() }
 async function pedirNativo(m) {
   const id = ++seq

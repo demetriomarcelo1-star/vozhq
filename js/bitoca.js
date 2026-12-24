@@ -5,6 +5,7 @@ import * as L from './leitor.js'
 import * as A from './audio.js'
 import * as IA from './ia.js'
 import { VERSAO, NOVIDADES, GUIA, normal } from './guia.js'
+import { natural } from './arquivos.js'
 import { porPublicacao, publicada, porExtenso, faltando } from './cronologia.js'
 
 const VAZIAS = new Set('a o as os um uma uns umas de do da dos das em no na nos nas e ou que se por para pra pro com sem ao aos eu ele ela eles elas voce voces me te meu minha seu sua isso isto esse essa este esta aquele aquela qual quais quem onde quando como porque foi era ser sao esta estao tem ter tinha ja nao sim mais muito la aqui ai so tambem entao mas quero queria pode poderia favor cena pagina revista hq gibi historia fala falas disse diz dizem falou parte momento app bitoca ver mostra mostre ache acha achar encontre encontrar procure procura procurar busca buscar buscando livro qualquer sobre'.split(' '))
@@ -15,7 +16,7 @@ const palavras = s => (normal(s).match(/[a-z0-9]+/g) || []).filter(w => w.length
 // ───────── memória ─────────
 const NOVA = () => ({ fatos: [], cliques: {}, termos: {}, estudadas: 0 })
 let mem = NOVA(), obrasDe = () => [], acoes = {}
-const guardar = () => banco.salvar('geral', 'bitoca', mem)
+const guardar = () => banco.salvar('geral', 'bitoca', mem).catch(e => console.warn('memória do Bitoca', e))
 export const memoria = () => mem
 export async function restaurar(m) { if (!m) return; const ja = new Set(mem.fatos.map(f => f.q)); mem.fatos.push(...(m.fatos || []).filter(f => f?.q && f?.r && !ja.has(f.q))); mem.cliques = { ...m.cliques, ...mem.cliques }; await guardar() }
 
@@ -35,9 +36,9 @@ function estudarPagina(k, r) {
 export function estudar() {
   return estudando ||= (async () => {
     const vivas = new Set(obrasDe().map(o => o.id)); docs = docs.filter(d => vivas.has(d.id))
-    let n = 0; for (const k of await banco.chaves('roteiros')) { if (vistos.has(k) && !k.startsWith((L.atual()?.id || '\u0000') + ':')) continue; if (!vivas.has(k.slice(0, k.lastIndexOf(':')))) continue; const r = await banco.ler('roteiros', k); if (r?.falas) estudarPagina(k, r); if (++n % 40 === 0) await new Promise(r => setTimeout(r)) }
+    let n = 0; for (const k of await banco.chaves('roteiros')) { if (vistos.has(k) && !k.startsWith((L.atual()?.id || '\u0000') + ':')) continue; if (!vivas.has(k.slice(0, k.lastIndexOf(':')))) continue; try { const r = await banco.ler('roteiros', k); if (r?.falas) estudarPagina(k, { falas: r.falas.filter(f => f?.texto).map(f => f.quem ? f : { ...f, quem: 'Narrador' }) }) } catch (e) { console.warn('estudo', k, e) }; if (++n % 40 === 0) await new Promise(r => setTimeout(r)) }
     if (mem.estudadas !== vistos.size) { mem.estudadas = vistos.size; await guardar() }
-  })().finally(() => estudando = null)
+  })().catch(e => console.warn('estudo', e)).finally(() => estudando = null)
 }
 /** Palavras parecidas descobertas na própria coleção (associação por coocorrência). */
 function parentes(w) { const m = juntos.get(w), n = df.get(w) || 1; if (!m || n < 2) return []; return [...m].filter(([, c]) => c > 1).map(([b, c]) => [b, c / Math.sqrt(n * (df.get(b) || 1))]).filter(x => x[1] > .4).sort((a, b) => b[1] - a[1]).slice(0, 3) }
@@ -55,7 +56,7 @@ function acharFalas(q, { obra, quem } = {}) {
   const jafoi = new Set(); return out.sort((a, b) => b.s - a.s).filter(x => x.s > .42 && !jafoi.has(x.d.k) && jafoi.add(x.d.k)).slice(0, 4)
 }
 const parecido = (a, b) => { const x = new Set(palavras(a)), y = new Set(palavras(b)); if (!x.size || !y.size) return 0; let n = 0; for (const w of x) if (y.has(w)) n++; return n / Math.sqrt(x.size * y.size) }
-function acharObras(q) { const ws = palavras(q), nums = (q.match(/\d+/g) || []); if (!ws.length && !nums.length) return []; return obrasDe().map(o => { const t = new Set(palavras([o.titulo, o.serie, o.pasta, o.ano].join(' '))); let s = 0; for (const w of ws) if (t.has(w)) s += 1; for (const n of nums) if (new RegExp('(?:^|\\D)0*' + +n + '(?:\\D|$)').test(o.titulo)) s += .8; return { o, s: s / Math.max(1, ws.length + nums.length * .4) } }).filter(x => x.s >= .5).sort((a, b) => b.s - a.s || ordemHistoria(a.o, b.o)) }
+function acharObras(q) { const ws = palavras(q), nums = (q.match(/\d+/g) || []); if (!ws.length && !nums.length) return []; return obrasDe().map(o => { const t = new Set(palavras([o.titulo, o.serie, o.pasta, o.ano].join(' '))); let s = 0; for (const w of ws) if (t.has(w)) s += 1; for (const n of nums) if (new RegExp('(?:^|\\D)0*' + +n + '(?:\\D|$)').test(o.titulo)) s += .8; return { o, s: s / Math.max(1, ws.length + nums.length * .4) } }).filter(x => x.s >= .5).sort((a, b) => b.s - a.s || natural(a.o.titulo, b.o.titulo)) }
 function acharAjuda(q) { const ws = new Set(palavras(q)); if (!ws.size) return []; return GUIA.map(g => { const t = palavras(g.t), k = palavras(g.k || ''), p = palavras(g.p + ' ' + (g.passos || []).join(' ')); let s = 0; for (const w of ws) s += t.includes(w) ? 1 : k.includes(w) ? .85 : p.includes(w) ? .4 : 0; return { g, s: s / Math.sqrt(ws.size) + (mem.cliques[[...ws].join(' ')]?.['guia:' + g.id] || 0) * .3 } }).filter(x => x.s > .5).sort((a, b) => b.s - a.s) }
 
 // ───────── respostas ─────────

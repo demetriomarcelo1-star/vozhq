@@ -4,6 +4,7 @@ export const IMG = /\.(jpe?g|png|webp|gif|bmp|avif)$/i
 export const ACEITOS = /\.(pdf|cbz|cbr|cb7|cbt|zip|rar|7z|tar|gz|tgz|bz2|xz|epub|fb2|docx|txt|md|html?|jpe?g|png|webp)$/i
 export const ext = n => (n.toLowerCase().match(/\.([a-z0-9]+)$/) || [])[1] || ''
 const natural = new Intl.Collator('pt-BR', { numeric: true, sensitivity: 'base' }).compare
+import { abrirZip } from './zip.js'
 let pdfjs
 async function comPdf() { if (!pdfjs) { pdfjs = await import('../vendor/pdf.min.mjs'); pdfjs.GlobalWorkerOptions.workerSrc = base + 'vendor/pdf.worker.min.mjs' } return pdfjs }
 
@@ -36,7 +37,7 @@ export async function abrir(file) {
     return { tipo: 'imagem', total: im.length, pintar: async (n, c, alvo) => pintarImagem(await ler(im[n - 1]), c, alvo), fechar() {} }
   }
   if ((e === 'cbr' || e === 'rar') && real !== 'zip' || real === 'rar') { const r = await abrirRar(await file.arrayBuffer()); return montar(r.nomes, r.ler) }
-  if (['cbz', 'zip', 'cbr', 'rar'].includes(e)) { const z = await JSZip.loadAsync(file); const m = montar(Object.values(z.files).filter(f => !f.dir).map(f => f.name), n => z.file(n).async('blob')), ci = z.file(/(^|\/)ComicInfo\.xml$/i)[0]; if (ci) { const x = await ci.async('string'), y = x.match(/<Year>\s*(\d{4})/)?.[1], me = x.match(/<Month>\s*(\d{1,2})/)?.[1]; if (y > 1800) m.data = me >= 1 && me <= 12 ? y + '-' + me.padStart(2, '0') : y; const tg = k => x.match(new RegExp('<' + k + '>([^<]+)'))?.[1]?.trim(), sr = tg('Series'); if (sr) m.interno = sr.replace(/&amp;/g, '&') + (tg('Number') ? ' ' + tg('Number') : '') + (tg('Year') ? ' (' + (tg('Month') ? tg('Month').padStart(2, '0') + '-' : '') + tg('Year') + ')' : '') } return m }
+  if (['cbz', 'zip', 'cbr', 'rar'].includes(e)) { const z = await abrirZip(file), por = new Map(z.map(f => [f.nome, f])), m = montar([...por.keys()], n => por.get(n).ler()), ci = z.find(f => /(^|\/)ComicInfo\.xml$/i.test(f.nome)); if (ci) { const x = await (await ci.ler()).text(), y = x.match(/<Year>\s*(\d{4})/)?.[1], me = x.match(/<Month>\s*(\d{1,2})/)?.[1]; if (y > 1800) m.data = me >= 1 && me <= 12 ? y + '-' + me.padStart(2, '0') : y; const tg = k => x.match(new RegExp('<' + k + '>([^<]+)'))?.[1]?.trim(), sr = tg('Series'); if (sr) m.interno = sr.replace(/&amp;/g, '&') + (tg('Number') ? ' ' + tg('Number') : '') + (tg('Year') ? ' (' + (tg('Month') ? tg('Month').padStart(2, '0') + '-' : '') + tg('Year') + ')' : '') } return m }
   if (IMG.test(file.name)) return { tipo: 'imagem', total: 1, pintar: (n, c, a) => pintarImagem(file, c, a), fechar() {} }
   const texto = e === 'epub' ? await epub(file) : e === 'docx' ? await docx(file) : e === 'fb2' ? fb2(await ler(file)) : /^html?$/.test(e) ? html(await ler(file)) : ['txt', 'md'].includes(e) ? simples(await ler(file)) : null
   if (!texto) throw Error('Formato ainda não suportado.')
@@ -130,6 +131,8 @@ export function paragrafosPdf(itens) {
 
 // ───── estante ─────
 /** Título, série e ano a partir do nome e das pastas. */
+/** Nome usado hoje no Brasil para traduções antigas. */
+export const nomeBr = s => s?.replace(/(?:O )?Espantoso Homem[- ]Aranha/gi, 'O Espetacular Homem-Aranha')
 export function info(caminho) {
   const ps = caminho.split(/[\\/]/).filter(Boolean), nome = ps.pop().replace(/\.[^.]+$/, ''), arr = s => s.replace(/@\w+/g, '').replace(/[_]+/g, ' ').replace(/\s+I\s*$/, '').replace(/\s*-\s*$/, '').replace(/\s{2,}/g, ' ').trim()
   const generico = /^(?:cap[íi]tulo|cap|ed(?:i[çc][ãa]o)?|parte|vol(?:ume)?|n[ºo°]?|#)?[\s._-]*\d+\b/i.test(nome), pastas = ps.map(arr).filter(Boolean)
@@ -137,6 +140,6 @@ export function info(caminho) {
   const slug = s => /^[a-z0-9]+(?:-[a-z0-9]+){2,}-?$/i.test(s) ? s.replace(/-+/g, ' ').replace(/ vol$/i, '').trim() : s
   const ano = ([...pastas].reverse().concat(nome).map(s => s.match(/(?:^|\D)(19[3-9]\d|20[0-4]\d)(?!\d)/)?.[1]).find(Boolean)) || ''
   let t = arr(nome); if (/^[a-z0-9]+(?:-[a-z0-9]+){2,}-?$/i.test(t)) t = t.replace(/-+/g, ' ').trim(); t = t[0]?.toUpperCase() + t.slice(1)
-  return { titulo: generico && pastas.length ? t + ' · ' + serie.replace(/^\(\d{4}\)\s*/, '') : t, serie: slug(serie.replace(/^\(\d{4}\)\s*/, '')), pasta: pastas.join(' / '), ano, ordem: [ps.join('/'), nome].join('/') }
+  const br = o => ({ ...o, titulo: nomeBr(o.titulo), serie: nomeBr(o.serie) }); return br({ titulo: generico && pastas.length ? t + ' · ' + serie.replace(/^\(\d{4}\)\s*/, '') : t, serie: slug(serie.replace(/^\(\d{4}\)\s*/, '')), pasta: pastas.join(' / '), ano, ordem: [ps.join('/'), nome].join('/') })
 }
 export { natural }
