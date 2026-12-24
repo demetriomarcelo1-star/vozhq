@@ -4,6 +4,7 @@ import * as banco from './banco.js'
 import * as L from './leitor.js'
 import * as A from './audio.js'
 import * as IA from './ia.js'
+import * as S from './saber.js'
 import { VERSAO, NOVIDADES, GUIA, normal } from './guia.js'
 import { natural } from './arquivos.js'
 import { porPublicacao, publicada, porExtenso, faltando } from './cronologia.js'
@@ -14,11 +15,11 @@ const raiz = w => { w = w.replace(/(?:mente)$/, ''); if (w.length > 4) w = w.rep
 const palavras = s => (normal(s).match(/[a-z0-9]+/g) || []).filter(w => w.length > 1 && !VAZIAS.has(w)).map(raiz)
 
 // ───────── memória ─────────
-const NOVA = () => ({ fatos: [], cliques: {}, termos: {}, estudadas: 0 })
+const NOVA = () => ({ fatos: [], cliques: {}, termos: {}, estudadas: 0, saber: {}, nao: {}, usos: {}, dia: '', hoje: 0 })
 let mem = NOVA(), obrasDe = () => [], acoes = {}
 const guardar = () => banco.salvar('geral', 'bitoca', mem).catch(e => console.warn('memória do Bitoca', e))
 export const memoria = () => mem
-export async function restaurar(m) { if (!m) return; const ja = new Set(mem.fatos.map(f => f.q)); mem.fatos.push(...(m.fatos || []).filter(f => f?.q && f?.r && !ja.has(f.q))); mem.cliques = { ...m.cliques, ...mem.cliques }; await guardar() }
+export async function restaurar(m) { if (!m) return; const ja = new Set(mem.fatos.map(f => f.q)); mem.fatos.push(...(m.fatos || []).filter(f => f?.q && f?.r && !ja.has(f.q))); mem.cliques = { ...m.cliques, ...mem.cliques }; mem.saber = { ...m.saber, ...mem.saber }; mem.nao = { ...m.nao, ...mem.nao }; mem.usos = { ...m.usos, ...mem.usos }; await guardar() }
 
 // ───────── estudo: lê os roteiros prontos e monta o índice ─────────
 let docs = [], df = new Map(), juntos = new Map(), gente = new Map(), vistos = new Map(), estudando = null
@@ -63,10 +64,78 @@ function acharAjuda(q) { const ws = new Set(palavras(q)); if (!ws.size) return [
 const nomeObra = id => obrasDe().find(o => o.id === id)?.titulo || 'obra removida', pl = (n, a, b) => `${n} ${n === 1 ? a : b}`
 const cartaoObra = (o, pag, ch) => ({ capa: o.id, t: o.titulo, s: pag ? 'Página ' + pag : o.visto ? `Página ${o.pagina || 1} de ${o.total}` : o.serie, fazer: () => acoes.abrir(o, pag), ch })
 let ultima = null, esperandoAula = ''
+let foco = null // de quem estamos falando
+const chaveQ = q => [...new Set(palavras(q))].sort().join(' ')
+const arrumar = s => s.replace(/(^|[^\p{L}])(vc|vcs|q|oq|pq|tb|tbm|td|blz|cmg|qm|qnd|msm)(?=[^\p{L}]|$)/giu, (_, a, w) => a + ({ vc: 'você', vcs: 'vocês', q: 'que', oq: 'o que', pq: 'por que', tb: 'também', tbm: 'também', td: 'tudo', blz: 'beleza', cmg: 'comigo', qm: 'quem', qnd: 'quando', msm: 'mesmo' })[w.toLowerCase()])
+async function aprenderArtigo(e, auto) { S.guardarArtigo(e); mem.saber[e.u] = { ...e, em: Date.now(), auto: !!auto }; const k = Object.keys(mem.saber); if (k.length > 300) delete mem.saber[k.sort((a, b) => mem.saber[a].em - mem.saber[b].em)[0]]; await guardar() }
+const errei = (q, e) => ['Não era isso', async () => { const k = chaveQ(q); mem.nao[k] = [...new Set([...(mem.nao[k] || []), e.u])].slice(-6); await guardar(); const r = await sobreAlgo(q, false); return r || { t: 'Certo, não uso mais essa resposta para essa pergunta. Qual é a certa?', op: [['Ensinar a resposta', () => { esperandoAula = q; return { t: 'Pode falar que eu guardo.' } }]] } }]
+/** Fala de um artigo: duas ou três frases, e o resto se a pessoa pedir. */
+function contarDe(e, q, de = 0, inicio = '') {
+  const fs = S.frases(e.t), bl = []; let i = de, n = 0; while (i < fs.length && (bl.length < 1 || n + fs[i].length < 430 && bl.length < 4)) { bl.push(fs[i]); n += fs[i++].length }
+  foco = e; const extra = de ? null : daColecao(e); return { t: inicio + bl.join(' '), li: extra, fonte: e.u, op: [...(i < fs.length ? [['Contar mais', () => contarDe(e, q, i)]] : S.ligada() && de >= 0 ? [['Ir mais fundo', () => fundo(e, q)]] : []), ...(de ? [] : [errei(q, e)])], sug: de ? null : e.f ? ['Quem dirigiu?', 'Quem está no elenco?'] : HEROI.test(e.t.slice(0, 260)) ? ['Quem criou?', 'Quais são os poderes?', 'Quais são os inimigos?'] : null }
+}
+const HEROI = /personagem|super-?her|vil[ãa]o?|anti-?her/i
+async function fundo(e, q) { try { const t = await S.completo(e), fs = S.frases(t), j = S.frases(e.t).length, x = fs.slice(j).filter(f => f.length < 420); if (x.length) return contarDe({ ...e, t: x.slice(0, 40).join('\n') }, q, 0, '') } catch (x) { console.warn(x) } return { t: 'Não consegui ir além agora. Tente quando a internet voltar.' } }
+function daColecao(e) { const o = obrasDe().filter(o => !o.demo && e.a.some(a => a.length > 3 && (' ' + S.limpo([o.titulo, o.serie, o.pasta].join(' ')) + ' ').includes(' ' + a + ' '))); return o.length ? [`Na sua estante: ${pl(o.length, 'título', 'títulos')}, começando por ${porPublicacao(o)[0].titulo}.`] : null }
+/** Responde sobre o mundo: biblioteca do aparelho, depois Wikipédia, e guarda o que aprendeu. */
+async function sobreAlgo(cru, web = true) {
+  await S.carregar(mem.saber); const q = arrumar(cru), n = S.limpo(q), neg = mem.nao[chaveQ(cru)] || [], par = / (?:ou|x|vs|versus|contra) /.test(n) && S.dois(q)
+  if (par) { foco = par[0]; const [a, b] = par; return { t: `${a.n} contra ${b.n}? Nos quadrinhos, vence quem o roteirista escolher. Olha o que cada um traz:`, li: [a, b].map(e => e.n + ': ' + (S.responder(e.t, 'poderes habilidades força', e.n) || S.frases(e.t)[0])), fonte: a.u, sug: [`Quem é ${a.n}?`, `Quem é ${b.n}?`] } }
+  let m = S.achar(q, neg); const pron = /(?:^| )(?:ele|ela|eles|elas|dele|dela|deles|seu|sua|seus|suas|nele|nela|esse|essa)(?: |$)/.test(n)
+  if (foco && !neg.includes(foco.u) && (!m && S.temTema(q) && n.split(' ').length < 7 || pron && !m)) m = { e: foco, resto: n, nome: S.limpo(foco.n) }
+  if (m) {
+    const { e } = m; if (S.temTema(m.resto) || m.resto.split(' ').length > 5) { let r = S.responder(e.t, m.resto, e.n); if (!r && web && S.ligada()) try { r = S.responder(await S.completo(e), m.resto, e.n) } catch (x) { console.warn(x) } if (r) { foco = e; return { t: r, fonte: e.u, op: [['Contar tudo sobre ' + e.n, () => contarDe(e, cru)], errei(cru, e)] } } if (S.temTema(m.resto)) return contarDe(e, cru, 0, 'Esse detalhe eu não achei, mas sei isto: ') }
+    return contarDe(e, cru)
+  }
+  const f = S.ficha(q); if (!web || !S.ligada()) return f ? { t: f } : null
+  try { const e = await S.pesquisar(q, { negados: neg }); if (e) { await aprenderArtigo(e); const r = S.temTema(q) && S.responder(e.t, q, e.n); foco = e; return r ? { t: r, fonte: e.u, op: [['Contar tudo sobre ' + e.n, () => contarDe(e, cru)], errei(cru, e)] } : contarDe(e, cru) } } catch (x) { console.warn('wiki', x) }
+  return f ? { t: f } : null
+}
+/** Estudo por conta própria: com o app parado, pesquisa os personagens e séries da sua coleção. */
+export async function estudarSozinho() {
+  if (!S.ligada() || document.hidden || L.atual() || !$('envio').hidden) return; const h = new Date().toISOString().slice(0, 10); if (mem.dia !== h) { mem.dia = h; mem.hoje = 0 } if (mem.hoje >= 25) return
+  await S.carregar(mem.saber); const visto = mem.procurei ||= {}, nomes = [...[...gente].sort((a, b) => b[1].n - a[1].n).filter(x => x[1].n > 2 && x[0].length > 3).map(x => x[0]), ...new Set(obrasDe().filter(o => !o.demo && !o.texto).map(o => (o.serie || o.titulo).replace(/[#(\d].*$/, '').trim()).filter(s => s.length > 4))]
+  const alvo = nomes.find(n => !visto[S.limpo(n)] && !S.achar('quem é ' + n) && !/^(?:cap[ií]tulo|parte|volume|hq|quadrinhos|cole[çc][ãa]o|nova pasta|downloads?)/i.test(n)); if (!alvo) return
+  visto[S.limpo(alvo)] = 1; mem.hoje++; try { const e = await S.pesquisar(alvo + ' quadrinhos', { hq: true }); if (e) { e.a.push(S.limpo(alvo)); await aprenderArtigo(e, true) } else await guardar() } catch (x) { delete visto[S.limpo(alvo)]; console.warn('estudo', x.message) }
+}
+// ───────── o que ele sabe fazer ─────────
+const HAB = [
+  { n: 'Achar e abrir', ex: ['Onde o Hulk destrói a ponte?', 'Abrir Vingadores', 'O que eu leio agora?'] },
+  { n: 'Falar de heróis, vilões, filmes e autores', ex: ['Quem é Thanos?', 'Quem criou o Batman?', 'Filmes da Marvel em ordem'] },
+  { n: 'Contar sobre a sua coleção', ex: ['Resuma até aqui', 'Quantas revistas eu tenho?', 'Que partes faltam?'] },
+  { n: 'Comandar o app', ex: ['Próxima página', 'Mais devagar', 'Ligar a trilha', 'Procurar repetidas', 'Procurar atualização'] },
+  { n: 'Aprender com você', ex: ['Aprenda que meu herói favorito é o Thor', 'Blake se fala Bleique', 'O que você aprendeu?'] },
+]
+const oQueFaco = () => ({ t: 'Eu cuido da sua estante, comando o app e converso sobre quadrinhos e cinema. Se eu não souber, pesquiso na Wikipédia e guardo. Toque num exemplo:', li: HAB.map(h => h.n), sug: ['Quem é Thanos?', 'Filmes da Marvel em ordem', 'O que eu leio agora?', 'Que partes faltam?', 'Conte uma curiosidade', 'O que você aprendeu?'] })
+const PIADAS = ['Por que o Homem-Aranha é bom de informática? Porque vive na rede.', 'O que o Batman foi fazer na sorveteria? Pedir um Bat-shake.', 'Por que o Hulk não joga xadrez? Porque sempre quebra o tabuleiro na abertura.', 'Qual é o cúmulo do Flash? Chegar atrasado porque saiu cedo demais.']
+const ACOES_FALA = [
+  [/(?:proxima|avanca\w*|passa\w*|vira\w*) (?:a )?pagina/, () => L.atual() ? (L.irPagina(L.depurar().n + 1), { t: 'Virando a página.' }) : { t: 'Abra uma história primeiro.' }],
+  [/pagina anterior|volta\w* (?:uma |a )?pagina/, () => L.atual() ? (L.irPagina(Math.max(1, L.depurar().n - 1)), { t: 'Voltando uma página.' }) : { t: 'Abra uma história primeiro.' }],
+  [/^(?:pausa\w*|para|pare|silencio|cala\w*|parar)(?: (?:a |de )?(?:leitura|dublagem|ler|falar|dublar))?$/, () => { L.parar(); return { t: 'Pausado.' } }],
+  [/^(?:continua\w*|toca\w*|dubla\w*|play|volta a ler)$/, () => L.atual() ? (L.rodar(), { t: 'Ação!' }) : null],
+  [/repetid|duplicad/, () => (acoes.repetidas(), { t: 'Vou conferir a estante inteira, página por página.' }), /procur|ach|tem|tir|limp|remov|exist|quais/],
+  [/atualiza|versao nova|nova versao/, () => (acoes.atualizar(), { t: 'Abri as novidades. Toque em “Procurar atualização”.' }), /procur|atualiz|instal|tem/],
+  [/dicionario|pronuncia/, () => (acoes.dicionario(), { t: 'Abri o dicionário.' }), /^(?:abr|mostr|quero|ir)/], [/ajustes|configurac/, () => (acoes.ajustes(), { t: 'Abri os ajustes.' }), /^(?:abr|mostr|quero|ir)/],
+  [/historico/, () => (acoes.historico(), { t: 'Aqui está o que você andou lendo.' }), /^(?:abr|mostr|quero|ir|ver)/], [/nuvem|drive/, () => (acoes.nuvem(), { t: 'Abri a nuvem.' }), /^(?:abr|mostr|quero|ir|lig)/],
+  [/(?:enviar|adicionar|trazer|mandar) (?:mais )?(?:arquivos|revistas|hqs?|livros|pasta)/, () => (acoes.adicionar(), { t: 'Escolha de onde vêm.' }), /^(?!como)/],
+  [/partes? (?:que )?falta|falta\w* (?:alguma|partes|edicoes|numeros)|o que falta|incomplet/, () => { const l = [...new Map(obrasDe().filter(o => !o.demo).map(o => { const f = faltando(o, obrasDe()) || []; return f.length ? [o.serie + '|' + f.join(), `${(o.serie || o.titulo)}: ${f.slice(0, 8).join(', ')}`] : null }).filter(Boolean)).values()]; return l.length ? { t: 'Senti falta destas partes:', li: l.slice(0, 12) } : { t: 'Pelo que consigo numerar, nenhuma saga está com buraco.' } }],
+]
+function conversa(q) {
+  if (/^(?:o que|oque|em que|no que|como|quais|qual)\b.*(?:voce|tu|bitoca).*(?:faz|fazer|capaz|ajud|serve|consegue|sabe fazer|pode)|(?:suas|tuas) (?:funcoes|habilidades|capacidades)|^(?:me )?ajud[ae](?: me)?$|^o que (?:da|posso) (?:pra |para )?(?:fazer|perguntar|pedir)/.test(q)) return oQueFaco()
+  if (/quem (?:e|eh) (?:voce|vc|tu)|seu nome|como (?:voce )?se chama/.test(q)) return { t: 'Eu sou o Bitoca, o robozinho desta estante. Estudo suas revistas, leio sobre heróis e aprendo com você.', sug: ['O que você faz?', 'Conte uma curiosidade'] }
+  if (/^(?:tudo (?:bem|bom|certo)|como (?:vai|voce esta|vc esta)|beleza)/.test(q)) return { t: 'Tudo certo por aqui, antena ligada e bateria cheia. E você, qual vai ser a leitura de hoje?', sug: ['O que eu leio agora?'] }
+  if (/piada|me faz rir|engracad/.test(q)) return { t: PIADAS[Math.random() * PIADAS.length | 0], sug: ['Outra piada'] }
+  if (/que horas|hora (?:e|sao)/.test(q)) return { t: 'São ' + new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) + '.' }
+  if (/que dia (?:e|eh) hoje|data de hoje/.test(q)) return { t: 'Hoje é ' + new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) + '.' }
+  const c = q.replace(/^(?:quanto (?:e|da|eh)|calcul\w*) /, '').replace(/ vezes | x /g, '*').replace(/ mais /g, '+').replace(/ menos /g, '-').replace(/ dividido por /g, '/').replace(/,/g, '.').replace(/ /g, ''), k = c.match(/^(-?\d+(?:\.\d+)?)([-+*/])(\d+(?:\.\d+)?)$/); if (k) { const a = +k[1], b = +k[3], v = { '+': a + b, '-': a - b, '*': a * b, '/': a / b }[k[2]]; return { t: Number.isFinite(v) ? 'Dá ' + String(Math.round(v * 1e6) / 1e6).replace('.', ',') + '.' : 'Dividir por zero nem o Doutor Estranho consegue.' } }
+  if (/filmes?|mcu|cinema/.test(q) && /ordem|lista|quais|todos|sequencia|fase|cronolog/.test(q)) { const dc = /\bdc\b|dcu|superman|liga/.test(q), l = S.FILMES[dc ? 'dc' : 'mcu'], fa = q.match(/fase (\d|um|dois|tres|quatro|cinco|seis)/)?.[1], i = fa && (+fa || ['', 'um', 'dois', 'tres', 'quatro', 'cinco', 'seis'].indexOf(fa)); return { t: dc ? 'Os filmes e séries da DC, na ordem de lançamento:' : 'O cinema da Marvel, na ordem de lançamento:', li: (i && !dc ? l.filter(x => x[0].endsWith(i)) : l).map(([a, b]) => a + ': ' + b.replace(/;/g, ',') + '.'), sug: dc ? ['Quem é Superman?'] : ['Filmes da DC em ordem', 'O que é o MCU?'] } }
+  return null
+}
+async function curiosidade() { const d = await S.carregar(mem.saber), l = d.e.filter(e => !e.f && HEROI.test(e.t.slice(0, 300)) && S.frases(e.t).length > 3), meus = l.filter(e => daColecao(e)), g = meus.length > 3 && Math.random() < .7 ? meus : l, e = g[Math.random() * g.length | 0]; if (!e) return { t: 'Minha biblioteca ainda está carregando. Pergunte de novo em instantes.' }; const fs = S.frases(e.t).slice(1).filter(f => f.length < 330); foco = e; return { t: `Você sabia? Sobre ${e.n}: ${fs[Math.random() * fs.length | 0]}`, fonte: e.u, sug: ['Outra curiosidade', `Quem é ${e.n}?`] } }
 const temAlgum = s => new RegExp('(?<![a-z])(?:' + s + ')(?![a-z])')
 
 export async function responder(texto) {
-  const cru = texto.trim(), q = normal(cru).replace(/[?!.]+$/, '').replace(/^(?:ei |oi |ola |e ai )?bitoca[, ]+/, ''), aberta = L.atual(); await estudar(); let m
+  const cru = arrumar(texto.trim()), q = normal(cru).replace(/[?!.]+$/, '').replace(/^(?:ei |oi |ola |e ai )?bitoca[, ]+/, ''), aberta = L.atual(); await estudar(); let m
   // ensinar
   if (esperandoAula) { const p = esperandoAula; esperandoAula = ''; if (!/^(?:nao|deixa|esquece|cancela)/.test(q)) return ensinar(p, cru); return { t: 'Tudo bem, fica para outra hora.' } }
   if (m = cru.match(/^(?:bitoca[, ]+)?(?:aprend[ae]|lembr[ae]|guard[ae]|anot[ae]|decor[ae])(?: isso)?:?(?: que)? (.{4,})/i)) { const s = m[1].match(/^(.{2,60}?) (?:é|são|significa|quer dizer|=) (.+)$/i); return s ? ensinar(s[1], m[1]) : ensinar(m[1], m[1]) }
@@ -75,10 +144,13 @@ export async function responder(texto) {
     return ensinar(m[1], m[2])
   }
   if (m = cru.match(/^["“]?(.{2,30}?)["”]? (?:se fala|se pronuncia|se lê|pronuncia-se|fala-se) ["“]?(.{2,40}?)["”]?[.!]?$/i)) { if (!/^como/i.test(m[1])) { const ps = L.minhasPronuncias().filter(p => p[0].toLowerCase() !== m[1].toLowerCase()); localStorage.setItem('vozhq.pron', JSON.stringify([[m[1], m[2]], ...ps])); L.recarregarPronuncias(); return { t: `Anotado. Vou falar ${m[1]} assim: “${m[2]}”.` } } }
-  if (/(?:que|quanto) (?:voce |tu )?(?:ja )?(?:aprendeu|sabe|lembra)|sua memoria/.test(q) && !/sobre|fazer/.test(q)) return contar()
-  if (m = q.match(/^(?:esquec[ae]|apagu?[ae] da memoria)(?: que| de| tudo)?\s*(.*)/)) { if (/tudo/.test(q)) return { t: 'Apago tudo o que você me ensinou? O que estudei nas revistas eu reaprendo sozinho.', op: [['Apagar o que ensinei', async () => { mem = { ...NOVA(), estudadas: mem.estudadas }; await guardar(); return { t: 'Pronto, memória limpa.' } }]] }; const f = mem.fatos.map(f => [parecido(f.q + ' ' + f.r, m[1]), f]).sort((a, b) => b[0] - a[0])[0]; if (f?.[0] > .3) { mem.fatos = mem.fatos.filter(x => x !== f[1]); await guardar(); return { t: `Esqueci: “${f[1].r}”.` } } return { t: 'Não achei isso na minha memória.' } }
+  if (/(?:que|quanto) (?:voce |tu )?(?:ja )?(?:aprendeu|sabe|lembra)|sua memoria/.test(q) && !/sobre|fazer|quem|d[oae] /.test(q)) return contar()
+  if (m = q.match(/^(?:esquec[ae]|apagu?[ae] da memoria)(?: que| de| tudo)?\s*(.*)/)) { if (/tudo/.test(q)) return { t: 'Apago tudo o que você me ensinou e o que pesquisei? O que estudei nas revistas eu reaprendo sozinho.', op: [['Apagar o que ensinei', async () => { mem = { ...NOVA(), estudadas: mem.estudadas }; await guardar(); return { t: 'Pronto, memória limpa.' } }]] }; const f = mem.fatos.map(f => [parecido(f.q + ' ' + f.r, m[1]), f]).sort((a, b) => b[0] - a[0])[0]; if (f?.[0] > .3) { mem.fatos = mem.fatos.filter(x => x !== f[1]); await guardar(); return { t: `Esqueci: “${f[1].r}”.` } } return { t: 'Não achei isso na minha memória.' } }
   if (/^(?:oi|ola|e ai|bom dia|boa tarde|boa noite|opa)(?: |$)/.test(q) && q.length < 22) return { t: saudacao(), sug: sugestoes() }
   if (/^(?:obrigad|valeu|brigad)/.test(q)) return { t: 'Disponha! Minhas antenas estão sempre ligadas.' }
+  if (/curiosidade|voce sabia|me surpreenda/.test(q)) return curiosidade()
+  const papo = conversa(q); if (papo) return papo
+  for (const [re, f, com] of ACOES_FALA) if (re.test(q) && (!com || com.test(q)) && !/^como/.test(q)) { const x = await f(); if (x) { mem.usos[re.source.slice(0, 20)] = (mem.usos[re.source.slice(0, 20)] || 0) + 1; return x } }
   // versão
   if (temAlgum('versao|novidades?|atualizacao|o que mudou|o que ha de novo').test(q) && !/como/.test(q)) return { t: `Você está na versão ${VERSAO}. O que chegou nela:`, li: NOVIDADES[0].itens, op: [['Ver todas', () => acoes.novidades()]] }
   // comandos
@@ -88,24 +160,26 @@ export async function responder(texto) {
   if (/(?:deslig|desativ|par|tir)\w* .*(?:trilha|musica)/.test(q)) { op.trilha = 0; guardarOp(); A.tocarTrilha(null); return { t: 'Trilha desligada.' } }
   if (/^como|^o que e|^da para|^posso|ajuda|nao consigo|nao funciona|por que/.test(q)) { const g = acharAjuda(q); if (g[0]?.s > .75) return guia(g) }
   if (/resum|o que (?:ja )?aconteceu|ate aqui|relembr/.test(q)) return resumir(acharObras(q)[0]?.o || aberta || obrasDe().filter(o => o.visto && !o.demo).sort((a, b) => b.visto - a.visto)[0] || obrasDe().find(o => o.demo))
-  if (/(?:quant[oa]s?|estatistic|numeros)/.test(q)) return numeros(q)
+  if (/(?:quant[oa]s?|estatistic|numeros)/.test(q) && /tenho|estante|revista|hqs?|colecao|estatistic|numeros|titulos|livros|li\b/.test(q)) return numeros(q)
   if (/(?:indic|suger|recomend|proxim[ao] (?:leitura|historia|hq|revista|edicao)|o que (?:eu )?(?:leio|posso ler|ler))/.test(q)) return sugerir()
-  if (m = q.match(/^(?:quem (?:e|foi|era|sao)|me fal[ae] (?:do|da|sobre)|fal[ae] sobre|o que (?:voce )?sabe sobre|conhece) (?:o |a |os |as )?(.+)/)) { const r = perfil(m[1]); if (r) return r }
+  if (m = q.match(/^(?:quem (?:e|foi|era|sao)|me fal[ae] (?:do|da|sobre)|fal[ae] sobre|o que (?:voce )?sabe sobre|conhece) (?:o |a |os |as )?(.+)/)) { const r = perfil(m[1]), w = await sobreAlgo(cru); if (w && r) return { ...w, li: [...(w.li || []), ...r.li.slice(0, 3)], cs: r.cs }; if (w || r) return w || r }
   if (m = q.match(/^(?:abr[aei]r?|ler?|leia|continuar?|retomar?|dubl[ae]r?|toc[ae]r?|quero (?:ler|ouvir))\s*(?:a |o |hq |revista |livro )*(.*)/)) { const alvo = m[1].replace(/pagina \d+/, '').trim(), pg = +q.match(/pagina (\d+)/)?.[1] || 0; if (!alvo && pg && aberta) return L.irPagina(pg), { t: 'Indo para a página ' + pg + '.' }; const r = alvo ? acharObras(alvo) : obrasDe().filter(o => o.visto && !o.lido).sort((a, b) => b.visto - a.visto).slice(0, 1).map(o => ({ o, s: 1 })); if (r.length === 1 || r[0] && r[0].s > (r[1]?.s || 0) + .2) { acoes.abrir(r[0].o, pg); return { t: `Abrindo ${r[0].o.titulo}.` } } if (r.length) return { t: 'Achei mais de uma. Qual delas?', cs: r.slice(0, 5).map(x => cartaoObra(x.o)) } }
   // o que foi ensinado
   const f = mem.fatos.filter(f => !f.alias).map(f => [parecido(f.q, q), f]).sort((a, b) => b[0] - a[0])[0]; if (f?.[0] > .7) { f[1].usos = (f[1].usos || 0) + 1; guardar(); return { t: f[1].r.replace(/^meu(?= )/i, 'Seu').replace(/^minha(?= )/i, 'Sua').replace(/^\p{Ll}/u, c => c.toUpperCase()), op: [['Não era isso', async () => { mem.fatos = mem.fatos.filter(x => x !== f[1]); await guardar(); esperandoAula = cru; return { t: 'Certo, apaguei. Qual é a resposta certa?' } }]] } }
   // cenas, revistas e ajuda disputam pela melhor pontuação
   const cena = /onde|quando|cena|pagina|quem (?:disse|diz|fal|grit|quebr|destr|mat|salv)|em que|momento|fala em que/.test(q), nesta = /nest|dest|aqui|atual/.test(q) && aberta?.id
   let quem = ''; for (const n of gente.keys()) if (new RegExp('(?:^| )' + normal(n) + ' (?:diz|disse|fala|falou|grita|gritou)').test(q)) quem = n
+  if (!cena || S.temTema(q) && !nesta) { await S.carregar(mem.saber); const m = S.achar(q); if ((m || foco) && (S.temTema(q) || m?.exato && !acharObras(q).length)) { const w = await sobreAlgo(cru); if (w) return w } }
   const fs = acharFalas(quem ? q.replace(normal(quem), '') : q, { obra: nesta, quem }), os = acharObras(q), gs = acharAjuda(q)
   if (fs.length && (cena || fs[0].s > .8 && !(os[0]?.s > .8))) return cenas(fs, q)
   if (os[0]?.s > .6) return { t: os.length === 1 ? 'É esta?' : `Achei ${pl(os.length, 'título', 'títulos')}.`, cs: os.slice(0, 6).map(x => cartaoObra(x.o)), op: os.length > 6 ? [['Ver todos na estante', () => acoes.buscar(cru)]] : null }
   if (gs[0]?.s > .75) return guia(gs)
   const r = perfil(q); if (r) return r
+  if (!cena) { const w = await sobreAlgo(cru); if (w) return w }
   if (IA.disponivel() && navigator.onLine) try { return await comIA(cru, fs) } catch (e) { console.warn(e) }
   if (fs.length) return cenas(fs, q)
   ultima = cru; const naoLidas = obrasDe().filter(o => !o.demo && !vistos.has(o.id + ':1')).length
-  return { t: 'Essa eu ainda não sei.' + (cena && naoLidas ? ` Só procuro cenas em páginas já lidas pelo app: estudei ${mem.estudadas} até agora.` : ''), op: [['Ensinar a resposta', () => { esperandoAula = cru; return { t: `Sou todo ouvidos. O que devo responder para “${cru}”?` } }], ...(naoLidas && cena ? [['Estudar a coleção', () => acoes.estudarColecao()]] : []), ['Abrir o guia', () => acoes.ajuda()]] }
+  return { t: (S.ligada() && S.emPausa() ? 'Não tenho isso guardado, e a Wikipédia não respondeu agora. Pergunte de novo daqui a um minuto.' : navigator.onLine ? 'Essa eu ainda não sei.' : 'Essa eu ainda não sei, e sem internet não consigo pesquisar.') + (cena && naoLidas ? ` Só procuro cenas em páginas já lidas pelo app: estudei ${mem.estudadas} até agora.` : ''), op: [['Ensinar a resposta', () => { esperandoAula = cru; return { t: `Sou todo ouvidos. O que devo responder para “${cru}”?` } }], ...(naoLidas && cena ? [['Estudar a coleção', () => acoes.estudarColecao()]] : []), ['Abrir o guia', () => acoes.ajuda()]] }
 }
 async function ensinar(q, r) { mem.fatos = mem.fatos.filter(f => parecido(f.q, q) < .95); mem.fatos.push({ q, r, em: Date.now() }); await guardar(); return { t: `Aprendi. Quando perguntarem sobre “${q}”, eu respondo: “${r}”.` } }
 function ritmo(k) { op.ritmo = Math.round(Math.min(1.3, Math.max(.8, op.ritmo * k)) * 100) / 100; guardarOp(); $('velocidade').textContent = String(op.ritmo).replace('.', ',') + '×'; return { t: `Ritmo em ${String(op.ritmo).replace('.', ',')}×. Vale a partir da próxima fala.` } }
@@ -130,7 +204,7 @@ async function resumir(o) {
 }
 function numeros() { const os = obrasDe().filter(o => !o.demo), l = os.filter(o => o.lido).length, a = os.filter(o => o.visto && !o.lido).length, top = [...gente].sort((a, b) => b[1].n - a[1].n)[0]; return { t: 'Sua coleção em números:', li: [pl(os.length, 'título', 'títulos') + ' em ' + pl(new Set(os.map(o => o.serie)).size, 'série', 'séries'), pl(l, 'lido', 'lidos') + ', ' + a + ' em andamento', pl(vistos.size, 'página estudada', 'páginas estudadas') + ' e ' + pl(docs.length, 'fala', 'falas'), top && `Quem mais fala: ${top[0]}`].filter(Boolean) } }
 function sugerir() { const os = porPublicacao(obrasDe().filter(o => !o.demo)), l = os.filter(o => o.visto && !o.lido).sort((a, b) => b.visto - a.visto)[0], u = os.filter(o => o.lido).sort((a, b) => b.visto - a.visto)[0], s = u && os.filter(o => o.serie === u.serie), p = s?.[s.indexOf(u) + 1], fav = {}; os.forEach(o => o.visto && (fav[o.serie] = (fav[o.serie] || 0) + 1)); const f = Object.entries(fav).sort((a, b) => b[1] - a[1])[0]?.[0], n = os.find(o => o.serie === f && !o.visto) || os.filter(o => !o.visto)[Math.random() * os.filter(o => !o.visto).length | 0], r = [...new Set([l, p, n].filter(Boolean))]; return r.length ? { t: l ? 'Eu começaria por onde você parou.' : 'Aposto nesta:', cs: r.slice(0, 3).map(o => cartaoObra(o)) } : { t: 'Sua estante ainda está vazia. Traga umas revistas e eu escolho.', op: [['Adicionar', () => acoes.adicionar()]] } }
-function contar() { const n = Object.keys(mem.cliques).length; return { t: `Estudei ${pl(vistos.size, 'página', 'páginas')} sozinho, conheço ${pl(gente.size, 'personagem', 'personagens')} e afinei ${pl(n, 'busca', 'buscas')} com as suas escolhas.` + (mem.fatos.length ? ' Você me ensinou:' : ' Você ainda não me ensinou nada: diga “aprenda que…”.'), fatos: mem.fatos } }
+async function contar() { const n = Object.keys(mem.cliques).length, b = await S.carregar(mem.saber), w = Object.values(mem.saber); return { t: `Tenho ${b.e.length} artigos e ${b.f.length} fichas de personagens guardados` + (w.length ? `, e já pesquisei mais ${pl(w.length, 'assunto', 'assuntos')} (o último foi ${w.sort((a, c) => c.em - a.em)[0].n})` : '') + `. Estudei ${pl(vistos.size, 'página', 'páginas')} sozinho, conheço ${pl(gente.size, 'personagem', 'personagens')} e afinei ${pl(n, 'busca', 'buscas')} com as suas escolhas.` + (mem.fatos.length ? ' Você me ensinou:' : ' Você ainda não me ensinou nada: diga “aprenda que…”.'), fatos: mem.fatos } }
 async function comIA(p, fs) { const ctx = fs.map(({ d }) => `[${nomeObra(d.id)}, pág. ${d.p}] ${d.quem}: ${d.texto}`).join('\n'), t = await IA.conversar(`Você é o Bitoca, robozinho ajudante de um leitor de quadrinhos dublado. Responda em português do Brasil, em até 4 frases, sem inventar cenas. Títulos na estante: ${obrasDe().slice(0, 60).map(o => o.titulo).join('; ')}.\nTrechos lidos:\n${ctx || 'nenhum'}\nTópicos do guia: ${GUIA.map(g => g.t + ': ' + g.p).join(' | ').slice(0, 6000)}\n\nPergunta: ${p}`); return { t, op: [['Guardar resposta', () => ensinar(p, t)]], cs: fs.length ? cenas(fs.slice(0, 2), p).cs : null } }
 
 // ───────── painel ─────────
@@ -141,16 +215,17 @@ let falarAlto = localStorage.getItem('vozhq.bitocavoz') === '1', capaDe = async 
 function balao(r) {
   const n = el('div', { class: 'msg dele' }, el('p', {}, r.t)); if (r.li?.length) n.append(el('ul', {}, r.li.map(x => el('li', {}, x))))
   if (r.fatos?.length) n.append(el('ul', { class: 'fatos' }, r.fatos.map(f => el('li', {}, el('span', {}, f.r), el('button', { class: 'ic', 'aria-label': 'Esquecer: ' + f.r, onclick: async e => { mem.fatos = mem.fatos.filter(x => x !== f); await guardar(); e.target.closest('li').remove() } }, icone('x'))))))
+  if (/^https:/.test(r.fonte)) n.append(el('a', { class: 'fonte', href: r.fonte, target: '_blank', rel: 'noopener noreferrer' }, 'Fonte: Wikipédia, CC BY-SA'))
   for (const c of r.cs || []) { const im = el('img', { alt: '' }); capaDe(c.capa).then(u => u && (im.src = u)); n.append(el('button', { class: 'achado', onclick: () => { c.fazer(); if (innerWidth < 820) fecharPainel() } }, im, el('span', {}, el('b', {}, c.t), el('small', {}, c.s || '')))) }
   if (r.op?.length) n.append(el('div', { class: 'fichas' }, r.op.map(([t, f]) => el('button', { onclick: async e => { e.target.closest('.fichas').remove(); const x = await f(); if (x?.t) dizer(x) } }, t)))); if (r.sug) n.append(el('div', { class: 'fichas' }, r.sug.map(s => el('button', { onclick: () => enviar(s) }, s)))); return n
 }
 function dizer(r) { const c = $('conversa'), n = balao(r); c.append(n); n.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); if (falarAlto && r.t && !L.depurar().tocando) { const f = { texto: r.t.slice(0, 260), quem: 'Bitoca', emocao: 'Alegria', forca: .4 }; A.ligar(); L.prepararTexto().then(() => A.dublar(A.preparar(f, { voz: 'orion' }, op), f)).catch(() => {}) } }
 export async function enviar(t) { t = t.trim(); if (!t) return; ultima = t; $('conversa').append(el('div', { class: 'msg eu' }, t)); $('pergunta').value = ''; const p = el('div', { class: 'msg dele pensando' }, 'Procurando'); $('conversa').append(p); p.scrollIntoView({ block: 'nearest' }); let r; try { r = await responder(t) } catch (e) { console.error(e); r = { t: 'Dei um curto aqui. Tenta perguntar de outro jeito?' } } p.remove(); if (r) dizer(r) }
-export function abrirPainel() { $('bitoca').hidden = false; document.body.classList.add('combitoca'); if (!$('conversa').children.length) estudar().then(() => { const nova = localStorage.getItem('vozhq.bitocaversao') !== VERSAO; dizer({ t: nova ? `Oi, eu sou o Bitoca! Acho revistas, cenas e falas, e estudo sua coleção enquanto você escuta. Já li o guia da versão ${VERSAO}.` : saudacao(), sug: sugestoes() }); localStorage.setItem('vozhq.bitocaversao', VERSAO) }); if (innerWidth > 820) $('pergunta').focus() }
+export function abrirPainel() { $('bitoca').hidden = false; document.body.classList.add('combitoca'); if (!$('conversa').children.length) estudar().then(() => { const nova = localStorage.getItem('vozhq.bitocaversao') !== VERSAO; dizer({ t: nova ? `Oi, eu sou o Bitoca! Acho revistas e cenas, comando o app e converso sobre Marvel, DC e cinema. Já li o guia da versão ${VERSAO}.` : saudacao(), sug: sugestoes() }); localStorage.setItem('vozhq.bitocaversao', VERSAO) }); if (innerWidth > 820) $('pergunta').focus() }
 export function fecharPainel() { $('bitoca').hidden = true; document.body.classList.remove('combitoca') }
 export async function iniciar({ obras, capa, ...a }) {
   obrasDe = obras; capaDe = async id => { const o = obras().find(o => o.id === id); return o ? capa(o) : '' }; acoes = { ...a, bitoca: () => dizer({ t: 'Estou aqui! Pode perguntar.', sug: sugestoes() }) }; mem = { ...NOVA(), ...await banco.ler('geral', 'bitoca') }
-  $('versaoBitoca').textContent = 'Guia da versão ' + VERSAO; $('caraBitoca').append(cara()); $('abrirBitoca').prepend(cara()); $('bBitoca').prepend(cara())
+  mem.saber ||= {}; setTimeout(() => S.carregar(mem.saber), 3000); setInterval(() => estudarSozinho().catch(e => console.warn(e)), 9e4); $('versaoBitoca').textContent = 'Guia da versão ' + VERSAO; $('caraBitoca').append(cara()); $('abrirBitoca').prepend(cara()); $('bBitoca').prepend(cara())
   $('abrirBitoca').onclick = $('bBitoca').onclick = () => $('bitoca').hidden ? abrirPainel() : fecharPainel(); $('fecharBitoca').onclick = fecharPainel
   $('formBitoca').onsubmit = e => { e.preventDefault(); enviar($('pergunta').value) }
   const v = $('vozBitoca'), pintar = () => v.setAttribute('aria-pressed', falarAlto); pintar(); v.onclick = () => { falarAlto = !falarAlto; localStorage.setItem('vozhq.bitocavoz', falarAlto ? '1' : '0'); pintar(); if (!falarAlto && !L.depurar().tocando) A.parar(); recado(falarAlto ? 'Bitoca vai responder em voz alta' : 'Bitoca em silêncio') }

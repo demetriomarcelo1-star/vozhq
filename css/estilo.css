@@ -182,3 +182,5 @@ label.modo{display:flex;flex-direction:row;margin:0;gap:14px;align-items:flex-st
 #envio:not([hidden]){display:flex;gap:14px;align-items:center;margin-top:12px}#envio progress{flex:1;height:12px;accent-color:var(--amar)}
 @media(max-width:600px){.enviar{display:grid;grid-template-columns:1fr 1fr;gap:10px}.enviar .cheio{padding:10px 12px;gap:0}.enviar .cheio svg{display:none}.enviar b{font-size:17px}.enviar small{font-size:14px}.enviar .linha{grid-column:1/-1}}
 @media(max-width:600px){#fPasta,#fOrdem{width:0;flex:1 1 0;min-width:0;max-width:none}}
+
+.msg .fonte{display:inline-block;margin-top:8px;font-size:14px;color:var(--suave);text-decoration:underline;text-underline-offset:3px}
