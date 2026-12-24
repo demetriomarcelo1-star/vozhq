@@ -8,7 +8,7 @@ import * as A from './audio.js'
 import * as IA from './ia.js'
 import { abrir as abrirArquivo, prosa, paragrafosPdf } from './arquivos.js'
 
-const VERSAO_ROTEIRO = 1
+const VERSAO_ROTEIRO = 2
 let obra = null, doc = null, falas = [], quadros = [], n = 1, i = 0, tocando = false, vez = 0, aoSair = () => {}
 export const atual = () => obra
 const arte = $('arte'), folha = $('folha'), palco = $('palco'), leitor = $('leitor')
@@ -39,8 +39,8 @@ export function roteiroDe(o, d, p, { refazer = false, aviso, lona } = {}) {
   const k = o.id + ':' + p
   if (emCurso.has(k)) return emCurso.get(k)
   const r = filaPag.then(async () => {
-    if (!refazer) { const s = await banco.ler('roteiros', k); if (s?.v === VERSAO_ROTEIRO) return s }
-    await prepararTexto()
+    if (!refazer) { const s = await banco.ler('roteiros', k); if (s?.v === VERSAO_ROTEIRO || s && ['revisado', 'texto', 'ia'].includes(s.feito)) return s }
+    await prepararTexto(); await reaprender(o)
     const s = await criarRoteiro(o, d, p, aviso, lona); s.v = VERSAO_ROTEIRO
     await banco.salvar('roteiros', k, s); await salvarObra(o)
     return s
@@ -70,10 +70,11 @@ async function criarRoteiro(o, d, p, aviso, lona) {
     if (!feito) {
       const r = await pedirVisao(lona, o.manga, aviso); quadros = r.quadros
       const hs = r.baloes.map(b => b.altura).sort((a, b) => a - b), hm = hs[hs.length >> 1] || .01, graf = new Map(o.grafia || [])
+      T.prepararPagina(r.baloes.map(b => b.texto))
       falas = r.baloes.map(b => {
         let texto = T.limparOCR(b.texto, b.conf); if (graf.size) texto = texto.replace(/[\p{L}\d]+/gu, w => graf.get(w.toLowerCase()) || w)
         const lc = b.linhasCaixa || [], tam = b.altura / hm, soTitulo = tam > 1.9 && b.caixa[1] < .42 && texto.length > 5 && texto.length < 90
-        return { texto, conf: b.conf, caixa: b.forma.caixa && b.forma.tipo !== 'solto' ? b.forma.caixa : b.caixa, texto0: b.caixa, linhas: lc, quadro: b.quadro, noQuadro: r.quadros.length > 1 && b.forma.sat !== undefined && b.dentro, tipo: soTitulo ? 'titulo' : b.forma.tipo, sat: b.forma.sat, claro: b.forma.claro, rabicho: b.forma.rabicho, visual: b.visual, foco: b.foco, rosto: b.rosto, tamanho: tam }
+        return { texto, conf: b.conf, caixa: b.forma.caixa && b.forma.tipo !== 'solto' ? b.forma.caixa : b.caixa, texto0: b.caixa, linhas: lc, quadro: b.quadro, noQuadro: r.quadros.length > 1 && b.forma.sat !== undefined && b.dentro, tipo: soTitulo ? 'titulo' : b.forma.tipo, sat: b.forma.sat, claro: b.forma.claro, rabicho: b.forma.rabicho, visual: b.visual, foco: b.foco, rosto: b.rosto, lado: b.lado, tamanho: tam }
       }).filter(f => !T.ehLixo(f.texto, f.conf) && !(f.tamanho > 2.2 && f.tipo === 'solto' && f.texto.length < 14)) // onomatopeias desenhadas
       if (!falas.some(f => ['balao', 'nuvem', 'grito', 'legenda'].includes(f.tipo) && f.texto.split(' ').length > 3)) falas = falas.filter(f => f.conf > .9 && (f.texto.match(/[\p{L}]{3,}/gu) || []).length > 1 && (f.texto.match(/\p{L}+/gu) || []).every(w => T.conhecida(w))) // capas: só título legível
       T.juntarPartidas(falas); D.atribuir(falas, o.memoria, extras, o.titulo + ' ' + (o.serie || '')); for (const f of falas) delete f.rosto
@@ -83,6 +84,7 @@ async function criarRoteiro(o, d, p, aviso, lona) {
     }
   }
   for (const f of falas) garantirPapel(o, f)
+  for (const q of new Set(falas.map(f => f.quem))) reescalar(o, q)
   if (lona) for (const f of falas) if (f.foco || f.ia) retratar(o, f, lona)
   return { falas, quadros, feito }
 }
@@ -94,14 +96,33 @@ export const consertarAcentos = async s => { await prepararTexto(); return T.con
 export async function textoDaPagina(d, p, giro = 0) { if (d.texto && !giro) { const t = (await d.texto(p)).map(x => x.s).join(' '); if (t.length > 80) return t } const c = document.createElement('canvas'); await d.pintar(p, c); if (giro) { const k = document.createElement('canvas'), h = Math.round(c.height * .55); k.width = c.width; k.height = h; const g = k.getContext('2d', { willReadFrequently: true }); g.translate(c.width / 2, h / 2); g.rotate(giro * Math.PI / 180); g.drawImage(c, -c.width / 2, -h / 2 - c.height * .02); return (await pedirVisao(k, false, null, true)).baloes.map(b => b.texto.replace(/\s+/g, ' ')).join(' \n ') } return (await pedirVisao(c, false, null, true)).baloes.map(b => b.texto.replace(/\s+/g, ' ')).join(' \n ') }
 export function garantirPapel(o, f) {
   const p = o.elenco[f.quem]; if (p) return p
-  const usados = new Set(Object.values(o.elenco).map(x => x.voz)), perfil = { ...(f.perfil || {}) }; if (f.genero && !perfil.genero) perfil.genero = f.genero; if (f.idade && !perfil.idade) perfil.idade = f.idade; if (f.especie && !perfil.tipo) perfil.tipo = f.especie
-  const voz = f.quem === 'Narrador' ? (localStorage.getItem('vozhq.narrador') || 'augusto') : E.escalar(f.quem, perfil, usados)
-  return o.elenco[f.quem] = { voz, tom: 1, ritmo: 1, efeito: E.reconhecer(f.quem) || !perfil.tipo ? null : perfil.tipo === 'monstro' ? 'monstro' : perfil.tipo === 'robo' ? 'robo' : perfil.tipo === 'armadura' ? 'armadura' : null }
+  if (f.quem === 'Narrador') return o.elenco[f.quem] = { voz: localStorage.getItem('vozhq.narrador') || 'augusto', tom: 1, ritmo: 1, efeito: null }
+  const usados = new Set(Object.values(o.elenco).map(x => x.voz)), d = D.perfilDe(o.memoria, f.quem) || {}, x = f.perfil || {}
+  const perfil = { genero: x.genero || d.genero || f.genero, idade: x.idade || d.idade || f.idade, tipo: x.tipo || d.tipo || f.especie, porte: d.porte }
+  return o.elenco[f.quem] = { voz: E.escalar(f.quem, perfil, usados), tom: 1, ritmo: 1, efeito: null, auto: assina(perfil) }
+}
+const assina = p => [p.genero || 'm', p.idade || '', p.tipo || '', p.porte || ''].join('/')
+/** Com mais páginas lidas, o app conhece melhor cada um: acerta a voz que ele mesmo escolheu, nunca a que você escolheu. */
+function reescalar(o, quem) {
+  const p = o.elenco[quem], d = D.perfilDe(o.memoria, quem); if (!p?.auto || !d || E.reconhecer(quem)) return
+  const a = assina(d); if (a === p.auto || !d.genero && !d.idade && !d.tipo) return
+  const troca = (d.genero || 'm') !== p.auto.split('/')[0]; if (troca && !d.certo) return
+  p.voz = E.escalar(quem, d, new Set(Object.entries(o.elenco).filter(([k]) => k !== quem).map(([, x]) => x.voz))); p.auto = a
+}
+/** Obras lidas por versões antigas: esquece os rostos aprendidos com recortes ruins e guarda o que você corrigiu. */
+async function reaprender(o) {
+  if (o.memoria?.v === 2) return
+  const m = o.memoria ||= {}, fixos = new Set()
+  if (m.rostos) for (const k of (await banco.chaves('roteiros')).filter(k => k.startsWith(o.id + ':'))) { const s = await banco.ler('roteiros', k); if (s?.feito === 'revisado') for (const f of s.falas) if (f.travado) fixos.add(f.quem) }
+  m.rostos = (m.rostos || []).filter(r => fixos.has(r.nome)); m.perfis = {}; m.v = 2
+  for (const [k, p] of Object.entries(o.elenco || {})) if (/^Voz \d+$/.test(k) && !fixos.has(k) && (p.tom || 1) === 1 && (p.ritmo || 1) === 1) delete o.elenco[k]; else delete p.foto
+  for (const [n, de] of Object.entries({ Thor: 'otavio', Coisa: 'brutus', 'Lady Sif': 'helena', 'Mulher-Hulk': 'helena', 'Mulher-Maravilha': 'helena', Thanos: 'abismo', Hellboy: 'brutus', Conan: 'brutus', Bane: 'brutus', Ulik: 'brutus', Volstagg: 'heitor', 'Rick Jones': 'caio' })) { const p = o.elenco?.[n]; if (p?.voz === de && p.efeito == null) p.voz = E.reconhecer(n).voz }
+  if (!Object.keys(o.elenco || {}).some(k => /^Voz \d+$/.test(k))) m.proximo = 1
 }
 /** Recorta da própria arte o rosto de quem fala. */
 function retratar(o, f, c) {
   const p = o.elenco[f.quem]; if (!p || p.foto || f.quem === 'Narrador' || !f.foco) return
-  const q = f.quadro, l = Math.max(60, Math.min((q[2] - q[0]) * c.width, (q[3] - q[1]) * c.height) * .42), m = document.createElement('canvas'); m.width = m.height = 144
+  const q = f.quadro, l = Math.max(60, f.lado ? f.lado * c.width : Math.min((q[2] - q[0]) * c.width, (q[3] - q[1]) * c.height) * .42), m = document.createElement('canvas'); m.width = m.height = 144
   const x = Math.min(Math.max(q[0] * c.width, f.foco[0] * c.width - l / 2), q[2] * c.width - l), y = Math.min(Math.max(q[1] * c.height, f.foco[1] * c.height - l / 2), q[3] * c.height - l)
   m.getContext('2d').drawImage(c, x, y, l, l, 0, 0, 144, 144); p.foto = m.toDataURL('image/jpeg', .8)
 }
@@ -301,7 +322,7 @@ function aprenderGrafia(a, b) { const x = a.match(/[\p{L}\d]+/gu) || [], y = b.m
 /** Renomeia ou funde um personagem em todas as páginas já lidas. */
 export async function trocarNome(de, para, obra = atual()) {
   D.renomear(obra.memoria, de, para); const pr = obra.memoria.pares || {}; if (pr[de]) { pr[para] ||= pr[de]; delete pr[de] } for (const k in pr) if (pr[k] === de) pr[k] = para
-  if (!obra.elenco[para]) { obra.elenco[para] = { ...obra.elenco[de] }; const f = E.reconhecer(para); if (f) obra.elenco[para].voz = f.voz } else obra.elenco[para].foto ||= obra.elenco[de]?.foto
+  if (!obra.elenco[para]) { obra.elenco[para] = { ...obra.elenco[de] }; const f = E.reconhecer(para); if (f) { obra.elenco[para].voz = f.voz; obra.elenco[para].efeito = null; delete obra.elenco[para].auto } } else obra.elenco[para].foto ||= obra.elenco[de]?.foto
   delete obra.elenco[de]; if (obra === atual()) for (const f of falas) if (f.quem === de) { f.quem = para; f.certeza = 1 }
   for (const k of (await banco.chaves('roteiros')).filter(k => k.startsWith(obra.id + ':') && k !== atual()?.id + ':' + n)) { const s = await banco.ler('roteiros', k); let m = 0; for (const f of s.falas) if (f.quem === de) { f.quem = para; f.certeza = 1; m = 1 } if (m) await banco.salvar('roteiros', k, s) }
 }
@@ -316,10 +337,10 @@ export function abrirElenco() {
 }
 async function ouvir(nome, p, texto) { const f = falas.find(x => x.quem === nome) || { texto: texto || 'Esta história precisa de coragem. Vamos juntos?', emocao: 'Natural', forca: .6 }; const x = { ...f, quem: nome, texto: f.texto.slice(0, 130) }; A.ligar(); if (p.voz.startsWith('sys:')) return dizerSistema(x, A.preparar(x, { ...p, voz: 'augusto' }, op), p.voz.slice(4)).catch(e => recado(e.message)); if (!A.estado.vozPronta) recado('Aquecendo o estúdio…', 8000); try { await A.dublar(A.preparar(x, p, op), x) } catch (e) { recado(e.message) } }
 export function estudio(nome) {
-  const p = obra.elenco[nome], ef = { '': 'Nenhum', monstro: 'Monstro', abismo: 'Abismo', divino: 'Divino', armadura: 'Armadura', robo: 'Robô', radio: 'Rádio' }
+  const p = obra.elenco[nome], ef = { '': 'Nenhum', monstro: 'Monstro', abismo: 'Abismo', divino: 'Divino', armadura: 'Armadura', robo: 'Robô', radio: 'Rádio', titan: 'Trovão', rocha: 'Pedra', bruto: 'Brutamontes', velho: 'Voz trêmula' }
   const sv = vozesSistema()
   const desenhar = () => {
-    const card = (id, nm, desc) => el('div', { class: 'voz' + (p.voz === id ? ' on' : '') }, el('button', { class: 'ouvir', 'aria-label': 'Ouvir ' + nm, onclick: () => ouvir(nome, { ...p, voz: id }) }, icone('play')), el('button', { class: 'pega', onclick: async () => { p.voz = id; p.efeito = null; if (nome === 'Narrador') localStorage.setItem('vozhq.narrador', id.startsWith('sys:') ? 'augusto' : id); await salvarObra(obra); desenhar(); ouvir(nome, p) } }, el('b', {}, nm), el('small', {}, desc)))
+    const card = (id, nm, desc) => el('div', { class: 'voz' + (p.voz === id ? ' on' : '') }, el('button', { class: 'ouvir', 'aria-label': 'Ouvir ' + nm, onclick: () => ouvir(nome, { ...p, voz: id }) }, icone('play')), el('button', { class: 'pega', onclick: async () => { p.voz = id; p.efeito = null; delete p.auto; if (nome === 'Narrador') localStorage.setItem('vozhq.narrador', id.startsWith('sys:') ? 'augusto' : id); await salvarObra(obra); desenhar(); ouvir(nome, p) } }, el('b', {}, nm), el('small', {}, desc)))
     const reg = (rot, k, min, max) => { const o = el('output', {}, pct(p[k] || 1) + '×'); return el('div', { class: 'regua' }, el('span', {}, rot), el('input', { type: 'range', min, max, step: .01, value: p[k] || 1, 'aria-label': rot, oninput: e => { p[k] = +e.target.value; o.textContent = pct(p[k]) + '×' }, onchange: () => { salvarObra(obra); ouvir(nome, p) } }), o) }
     const c = $('conteudo'), y = c.scrollTop
     const outros = Object.keys(obra.elenco).filter(x => x !== nome)
@@ -377,4 +398,4 @@ addEventListener('keydown', e => {
 A.aoMudar(s => { $('tocar').style.setProperty('--p', s.vozPronta ? '0%' : Math.round(s.progresso * 100) + '%'); if (obra && s.vozPronta && /^Preparando o est/.test($('situacao').textContent)) situar(falas.length + ' falas'); if (obra && !s.vozPronta && s.progresso < 1) situar('Preparando o estúdio de voz ' + Math.round(s.progresso * 100) + '%') })
 document.addEventListener('visibilitychange', () => { if (document.hidden && obra) salvarObra(obra).catch(() => {}) })
 navigator.mediaSession?.setActionHandler?.('nexttrack', () => obra && pular(1)); navigator.mediaSession?.setActionHandler?.('previoustrack', () => obra && pular(-1))
-export const depurar = () => ({ falas, quadros, n, i, tocando, cam, estado: A.estado })
+export const depurar = () => ({ elenco: obra?.elenco, falas, quadros, n, i, tocando, cam, estado: A.estado })

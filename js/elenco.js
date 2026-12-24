@@ -16,26 +16,36 @@ export const DUBLADORES = [
   v('heitor', 'Heitor', 'Comandante firme', 'm', 'adulto', { 7: 1 }, 1, 1.02),
   v('gael', 'Gael', 'Jovem, brincalhão', 'm', 'jovem', { 5: 1 }, 1.09, 1.08),
   v('caio', 'Caio', 'Adolescente animado', 'm', 'jovem', { 5: .75, 4: .25 }, 1.12, 1.07),
+  v('teo', 'Téo', 'Adolescente, voz mudando', 'm', 'jovem', { 5: .6, 1: .4 }, 1.06, 1.05),
   v('seu_nilo', 'Seu Nilo', 'Senhor sábio', 'm', 'idoso', { 9: .6, 6: .4 }, .97, .87),
+  v('anselmo', 'Seu Anselmo', 'Velhinho rabugento, voz trêmula', 'm', 'idoso', { 8: .6, 9: .4 }, 1.05, .88, 'velho'),
   v('zeca', 'Zeca', 'Homem do povo, bonachão', 'm', 'adulto', { 8: .5, 5: .5 }, .97, 1.05),
-  v('brutus', 'Brutus', 'Gigante enfurecido', 'm', 'adulto', { 9: .8, 6: .2 }, .83, .93, 'monstro'),
+  v('trovao', 'Trovão', 'Deus guerreiro, voz de trovão', 'm', 'adulto', { 9: .7, 7: .3 }, .85, .96, 'titan'),
+  v('rochedo', 'Rochedo', 'Gigante de pedra, rouco e ranzinza', 'm', 'adulto', { 8: .55, 6: .45 }, .78, 1, 'rocha'),
+  v('brutus', 'Brutus', 'Gigante enfurecido', 'm', 'adulto', { 9: .8, 6: .2 }, .76, .93, 'monstro'),
+  v('tonhao', 'Tonhão', 'Brutamontes, fala grossa', 'm', 'adulto', { 6: .6, 7: .4 }, .88, .98, 'bruto'),
+  v('lauro', 'Lauro', 'Delicado, voz macia', 'm', 'adulto', { 5: .7, 4: .3 }, 1.03, .97),
   v('abismo', 'Abismo', 'Entidade maligna', 'm', 'adulto', { 6: .7, 9: .3 }, .86, .88, 'abismo'),
   v('mk7', 'MK-7', 'Herói de armadura', 'm', 'adulto', { 5: .5, 7: .5 }, 1, 1.03, 'armadura'),
   v('orion', 'Órion', 'Robô, inteligência artificial', 'm', 'adulto', { 8: 1 }, 1, .96, 'robo'),
   v('helena', 'Helena', 'Heroína decidida', 'f', 'adulto', { 2: 1 }, 1, 1.01),
   v('valentina', 'Valentina', 'Agente fria e sedutora', 'f', 'adulto', { 4: .65, 2: .35 }, .97, .96),
   v('bia', 'Bia', 'Jovem espirituosa', 'f', 'jovem', { 1: 1 }, 1, 1.06),
+  v('duda', 'Duda', 'Adolescente esperta', 'f', 'jovem', { 1: .7, 0: .3 }, 1.08, 1.08),
   v('lia', 'Lia', 'Doce e curiosa', 'f', 'jovem', { 1: .5, 3: .5 }, 1.03, 1.02),
   v('marina', 'Marina', 'Repórter, articulada', 'f', 'adulto', { 0: 1 }, 1, 1.05),
+  v('dandara', 'Dandara', 'Guerreira poderosa', 'f', 'adulto', { 2: .6, 4: .4 }, .97, .98, 'titan'),
   v('morgana', 'Morgana', 'Feiticeira, misteriosa', 'f', 'adulto', { 4: .6, 0: .4 }, .95, .92, 'divino'),
   v('dona_rosa', 'Dona Rosa', 'Vovó carinhosa', 'f', 'idoso', { 4: .7, 3: .3 }, .96, .86),
+  v('zilda', 'Dona Zilda', 'Velhinha, voz trêmula', 'f', 'idoso', { 0: .5, 4: .5 }, 1.02, .87, 'velho'),
   v('pipo', 'Pipo', 'Menino levado', 'm', 'crianca', { 1: .6, 5: .4 }, 1.19, 1.05),
+  v('juca', 'Juca', 'Garoto de uns dez anos', 'm', 'crianca', { 1: .6, 5: .4 }, 1.1, 1.04),
   v('nina', 'Nina', 'Menininha', 'f', 'crianca', { 1: .8, 3: .2 }, 1.18, 1.03),
 ]
 export const dublador = id => DUBLADORES.find(d => d.id === id) || DUBLADORES[0]
 
 // nome | outros nomes | dublador sugerido | pronúncias extras "a>b"
-const FICHAS = `Thor|Deus do Trovão,Thor Odinson,Poderoso Thor|otavio
+const FICHAS = `Thor|Deus do Trovão,Thor Odinson,Poderoso Thor|trovao
 Don Blake|Dr. Blake,Dr. Don Blake,Blake,Donald Blake|murilo
 Hulk|Incrível Hulk,Gigante Esmeralda|brutus
 Bruce Banner|Dr. Banner,Banner|murilo
@@ -48,20 +58,21 @@ Steve Rogers|Steve,Rogers|heitor
 Homem-Formiga|Ant-Man,Hank Pym,Hank,Henry Pym,Henry,Pym|murilo
 Gigante|Golias|heitor
 Vespa|Jan,Janet,Janet van Dyne,Wasp|bia
-Rick Jones|Rick|caio
+Betty Ross|Betty,Srta. Ross,Betty Banner|lia
+Rick Jones|Rick|teo
 Brigada Juvenil||caio
 Freya|Lady Freya,Mãe-de-Todos|valentina
 Malekith|Malekith o Maldito|dante
 Balder|Balder o Bravo|rafael
-Volstagg||heitor
+Volstagg||tonhao
 Fandral||ciro
 Hogun||otavio
-Lady Sif|Sif|helena
+Lady Sif|Sif|dandara
 Hildegarde||marina
 Jane Foster|Lady Jane,Jane|cecilia
 Mangog||abismo
 Laufey||brutus
-Ulik||brutus
+Ulik||rochedo
 Encantor|Amora|morgana
 Gwen Stacy||bia
 Mary Jane|MJ,Mary Jane Watson|lia
@@ -92,7 +103,7 @@ Falcão|Sam Wilson|rafael
 Soldado Invernal|Bucky,Bucky Barnes|dante
 Doutor Estranho|Stephen Strange,Dr. Estranho,Strange|otavio
 Pantera Negra|T'Challa|otavio
-Thanos||abismo
+Thanos||trovao
 Nick Fury|Fury|heitor
 Wolverine|Logan|dante
 Ciclope|Scott Summers|heitor
@@ -109,19 +120,19 @@ Justiceiro|Frank Castle|dante
 Senhor Fantástico|Sr. Fantástico,Reed Richards,Reed|murilo
 Mulher Invisível|Sue,Susan Storm,Sue Storm|helena
 Tocha Humana|Johnny Storm,Johnny|gael
-Coisa|Ben Grimm,Ben|brutus
+Coisa|Ben Grimm,Ben,O Coisa|rochedo
 Doutor Destino|Victor von Doom,Dr. Destino,Destino|abismo
 Galactus||abismo
 Surfista Prateado|Norrin Radd|otavio
 Capitã Marvel|Carol Danvers,Carol|helena
-Mulher-Hulk|Jennifer Walters|helena
+Mulher-Hulk|Jennifer Walters|dandara
 Gwen Stacy|Gwen,Spider-Gwen,Gwen-Aranha|bia
 Miles Morales|Miles|caio
 Caveira Vermelha|Red Skull|abismo
 Vigia|Uatu|otavio
 Batman|Bruce Wayne,Homem-Morcego,Morcego,Cavaleiro das Trevas|dante
 Superman|Super-Homem,Clark Kent,Clark,Kal-El,Homem de Aço|rafael
-Mulher-Maravilha|Diana,Wonder Woman|helena
+Mulher-Maravilha|Diana,Wonder Woman|dandara
 Coringa|Joker|ciro
 Arlequina|Harley Quinn,Harley|bia
 Robin|Dick Grayson,Tim Drake,Damian|caio
@@ -145,10 +156,10 @@ Desafiador|Deadman|ciro
 Darkseid||abismo
 Pinguim|Oswald Cobblepot|ciro
 Charada||ciro
-Bane||brutus
+Bane||tonhao
 Sandman|Morpheus,Sonho|abismo
 Spawn|Al Simmons|abismo
-Hellboy||brutus
+Hellboy||rochedo
 Juiz Dredd|Dredd|dante
 Mônica||nina
 Cebolinha|Cebola|pipo
@@ -171,7 +182,7 @@ Asterix||gael
 Obelix||zeca
 Tintim|Tintin|caio
 Capitão Haddock|Haddock|zeca
-Conan||brutus
+Conan||tonhao
 Tex|Tex Willer|heitor`.split('\n').map(l => { const [nome, al, voz] = l.split('|'); return { nome, outros: al ? al.split(',') : [], voz } })
 
 export const PERSONAGENS = FICHAS
@@ -187,24 +198,27 @@ export const PRONUNCIAS = `Thor>Tór;Hulk>Râlqui;Loki>Lóqui;Odin>Ôdin;Blake>B
 PRONUNCIAS.find(p => p[0] === 'Ultron')[1] = 'Últron'
 
 const FEM = /^(?:ana|maria|bia|beatriz|clara|helena|l[úu]cia|sara|sofia|alice|lu[íi]sa|j[úu]lia|isabel|laura|joana|rosa|eva|lara|marina|luna|senhora|rainha|princesa|doutora|dra|sra|m[ãa]e|menina|garota|mo[çc]a|mulher|enfermeira|professora|av[óo]|vov[óo]|dona|tia|irm[ãa]|bruxa|feiticeira|ju[íi]za|lady|miss|mary|jane|kate|jessica|emma|betty|karen|susan|barbara)$/i
+const MASC = /^(?:jo[ãa]o|jos[ée]|pedro|paulo|carlos|marcos|lucas|gabriel|miguel|bruno|rafael|ant[ôo]nio|senhor|rei|pr[íi]ncipe|bar[ãa]o|conde|garoto|menino|rapaz|pai|av[ôo]|vov[ôo]|tio|padre|general|coronel|sargento|john|peter|bob|bobby|jack|jim|joe|harry|charles|george|frank|sam|max|ben|bill|mike|steve|igor)$/i
 const CRI = /^(?:menino|menina|garotinh[oa]|crian[çc]a|beb[êe]|filh[oa]|neto|neta|pivete)$/i, VELHO = /^(?:av[ôóo]|vov[ôóo]|velh[oa]|anci[ãa]o?|mestre|seu|dona|professor)$/i, MONS = /^(?:monstro|criatura|dem[ôo]nio|besta|ogro|drag[ãa]o|gigante|alien[íi]gena|fera)$/i, ROBO = /^(?:rob[ôo]|computador|androide|sistema|m[áa]quina|ia|alto-falante|r[áa]dio)$/i
 
 /** Escolhe um dublador coerente e ainda não usado para o personagem. */
-export function escalar(nome, { genero, idade, tipo } = {}, usados = new Set()) {
+export function escalar(nome, { genero, idade, tipo, porte } = {}, usados = new Set()) {
   const f = reconhecer(nome); if (f) return f.voz
   if (/^narra/i.test(nome)) return 'augusto'
   const ps = nome.split(/[\s.-]+/)
-  if (!genero && ps.some(p => FEM.test(p))) genero = 'f'
-  if (!genero && /^(?:o |seu |sr|dr\b)/i.test(nome)) genero = 'm'
+  if (ps.some(p => FEM.test(p))) genero = 'f' // o nome vale mais que o desenho
+  else if (/^(?:o |seu |sr|dr\b)/i.test(nome) || ps.some(p => MASC.test(p))) genero = 'm'
   if (!idade) idade = ps.some(p => CRI.test(p)) ? 'crianca' : ps.some(p => VELHO.test(p)) ? 'idoso' : ''
   if (!tipo) tipo = ps.some(p => MONS.test(p)) ? 'monstro' : ps.some(p => ROBO.test(p)) ? 'robo' : ''
-  if (tipo === 'monstro') return usados.has('brutus') ? 'abismo' : 'brutus'
+  if (tipo === 'monstro') return genero === 'f' ? 'morgana' : ['brutus', 'rochedo', 'abismo'].find(x => !usados.has(x)) || 'brutus'
   if (tipo === 'robo') return 'orion'
   if (tipo === 'divino') return genero === 'f' ? 'morgana' : 'otavio'
   if (tipo === 'armadura') return 'mk7'
+  if (porte === 'bruto' && genero !== 'f' && !idade && !usados.has('tonhao')) return 'tonhao'
+  if (porte === 'fino' && genero !== 'f' && !idade && !usados.has('lauro')) return 'lauro'
   let h = 7; for (const c of nome) h = (h * 31 + c.charCodeAt(0)) >>> 0
   if (!genero) genero = 'm'
-  let pool = DUBLADORES.filter(d => d.genero === genero && d.id !== 'augusto' && d.id !== 'cecilia' && !['monstro', 'abismo', 'robo', 'armadura'].includes(d.efeito) && (idade ? d.idade === idade : d.idade === 'adulto' || d.idade === 'jovem'))
+  let pool = DUBLADORES.filter(d => d.genero === genero && d.id !== 'augusto' && d.id !== 'cecilia' && !['monstro', 'abismo', 'robo', 'armadura', 'titan', 'rocha', 'bruto'].includes(d.efeito) && d.id !== 'lauro' && (idade ? d.idade === idade : d.idade === 'adulto'))
   if (!pool.length) pool = DUBLADORES.filter(d => d.genero === genero)
   const livres = pool.filter(d => !usados.has(d.id)); if (livres.length) pool = livres
   return pool[h % pool.length].id

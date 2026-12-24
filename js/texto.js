@@ -34,6 +34,40 @@ function melhorCandidata(w) {
   return mp < 60000 ? m : null
 }
 
+// Letreiros em que o U parece LI, UI ou L: LINIFORME → uniforme, ESTOL → estou, SEL PODER → seu poder.
+let provaU = false
+function comU(k) {
+  const ps = [...k.matchAll(/l[ij]|ui|l/g)].slice(0, 5); if (!ps.length || k.length < 3) return null
+  let m = null, r = 1e9
+  for (let b = 1; b < 1 << ps.length; b++) { let x = '', f = 0; ps.forEach((p, i) => { x += k.slice(f, p.index) + (b >> i & 1 ? 'u' : p[0]); f = p.index + p[0].length }); x += k.slice(f); const y = posto.has(x) ? x : acentuadas.get(semAcento(x)); if (y && posto.get(y) < r) { r = posto.get(y); m = y } }
+  return m && r < 60000 ? [m, r] : null
+}
+const COM_U = new Set('um uma uns umas alguma meu meus seu seus teu deu sua suas tua rua ruas estou vou sou dou que quem usar usou usando tudo muito muita outro outra tentou ficou chegou'.split(' '))
+const trocaU = k => { if (nomes.has(k)) return ''; const c = comU(k), r = posto.get(k) ?? 1e9; return c && (r > 90000 && c[1] < (/l[ij]|ui/.test(k) ? 60000 : 12000) || COM_U.has(c[0]) && (r > 20000 || provaU && c[1] * 8 < r)) ? c[0] : '' }
+const temU = t => (String(t).toLowerCase().match(/\p{L}+/gu) || []).some(w => { const r = posto.get(w) ?? 1e9, c = !nomes.has(w) && !acentuadas.has(semAcento(w)) && r > 20000 && comU(w); return c && c[1] < (r > 90000 ? 30000 : 400) })
+/** Olha a página inteira antes: um letreiro que engana numa fala engana em todas. */
+export function prepararPagina(textos) { provaPagina = textos.filter(temU).length > 1 }
+let provaPagina = false
+
+// Palavras coladas: ITALIAEEUPREFIRO → itália e eu prefiro. Só aceita pedaços muito comuns.
+const MIUDAS = new Set('a e o é de da do das dos eu um uma no na nos nas em se me te ou os as ao já só não que ele ela com por foi meu seu sua tá ir vai'.split(' '))
+const PREFIXOS = /^(?:super|nano|micro|ciber|auto|anti|inter|contra|sobre|mega|ultra|tele|semi|foto|psico|eletro|hidro|mini|extra|infra)/
+const FLEXAO = /^(.+[aei])(?:rei|rem|res|rmos|rás|rá|rão|remos|ria|riam|rias|ríamos|ndo|ram|mos|sse|ssem|r-.*)$/
+function descolar(k) {
+  if (k.length < 6 || k.length > 30 || PREFIXOS.test(k)) return ''
+  const fl = k.match(FLEXAO); if (fl && posto.has(fl[1] + 'r')) return ''
+  const n = k.length, m = Array(n + 1).fill(null); m[0] = [0, [], 0]
+  for (let i = 0; i < n; i++) if (m[i]) for (let j = i + 1; j <= Math.min(n, i + 17); j++) {
+    let x = k.slice(i, j); const l = j - i, a = acentuadas.get(semAcento(x)); if (a && !AMBIGUAS.has(x) && posto.get(a) * 6 < (posto.get(x) ?? 1e9)) x = a; if (!posto.has(x)) continue
+    const r = posto.get(x), mi = MIUDAS.has(x); if (l < 3 ? !mi : r > (l === 3 ? 700 : l === 4 ? 4000 : 45000)) continue
+    const c = m[i][0] + Math.log(r + 3) + 3.2 + (l === 1 ? 2 : 0); if (!m[j] || c < m[j][0]) m[j] = [c, [...m[i][1], x], m[i][2] + (mi ? 1 : 0)]
+  }
+  const r = m[n]; if (!r || r[1].length < 2 || r[1].length > 5) return ''
+  const grandes = r[1].filter(x => x.length > 3); if (!grandes.length || !r[2] && (r[1].length > 2 || r[1].some(x => x.length < 4 || posto.get(x) > 6000))) return ''
+  return r[1].join(' ')
+}
+const comCedilha = k => { let m = '', r = 45000; [...k].forEach((c, i) => { if (c !== 'g' && c !== 'c') return; const x = k.slice(0, i) + 'ç' + k.slice(i + 1), y = k.slice(0, i) + 'c' + k.slice(i + 1); for (const z of [x, c === 'g' ? y : '', acentuadas.get(semAcento(y)) || '']) if (z && posto.get(z) < r) { r = posto.get(z); m = z } }); return m }
+
 function corrigirPalavra(w, conf) {
   if (/\d/.test(w) && /\p{L}/u.test(w)) { // letras e números misturados: quase sempre OCR
     const c = [...w.toLowerCase()].map(x => TROCAS[x] || x).join('')
@@ -45,11 +79,16 @@ function corrigirPalavra(w, conf) {
   if (nomes.has(k) || /^e[ao]$/.test(k)) return w
   if (!posto.has(k) && k.length > 3 && /p$/.test(k) && (posto.has(k.slice(0, -1)) || acentuadas.has(semAcento(k.slice(0, -1))))) return corrigirPalavra(k.slice(0, -1), conf) + '?' // interrogação itálica lida como P
   if (!posto.has(k) && /[aei]ra[os]?$/.test(k)) { const m = k.match(/^(.*[aei]r)a([os]?)$/); if (m && posto.has(m[1]) && m[1].length > 3) return m[1] + (m[2] === 'o' ? 'ão' : 'á' + m[2]) } // ESTRAGARA → estragará
+  const u = trocaU(k); if (u) return u
   const r = posto.get(k), n = semAcento(k), ac = acentuadas.get(n)
   if (ac && ac !== k && !AMBIGUAS.has(k)) { // TAMBEM → também; ESTÃ → está
     if (r === undefined || posto.get(ac) * 6 < r) return ac
   }
   if (r !== undefined || k.length < 4) return w
+  if (/[gc]/.test(k) && k.length > 4) { const c = comCedilha(k); if (c) return c }
+  if (k.length < 10) { const m = melhorCandidata(k); if (m && m.length === k.length && posto.get(m) < 8000) return m }
+  let solta = descolar(k); for (let i = 1; !solta && k.length > 11 && i < k.length; i++) if (k[i] === 'g') solta = descolar(k.slice(0, i) + 'c' + k.slice(i + 1)); if (solta) return solta
+  if (k[0] === 'c' && k.length > 4 && posto.get(k.slice(1)) < 60000 && !posto.has(k)) return k.slice(1) // a borda do balão lida como C
   if (conf > .985 && k.length < 9 && !/ç(?:ão|ões)$/.test(k) && !/[áéíóúâêô](?!s?$)\p{L}{3,}/u.test(k)) return w // nome próprio lido com segurança
   if (/s$/.test(k) && posto.has(k.slice(0, -1))) return w
   const m = melhorCandidata(k); if (m) return m
@@ -60,6 +99,9 @@ function corrigirPalavra(w, conf) {
 
 const FUTURO = new Set('para fora vira tara vara cara hora agora era ira ora embora sara mora'.split(' '))
 const CONTEXTO = [
+  // o É fininho e inclinado é o que mais some
+  [re('(o que|quem|qual|onde|como|que) (isso|isto|aquilo|você|ele|ela)(?= (?:na|no|aqui|aí|ali|em|perto|atrás|debaixo) |[ ]?[?!])'), (m, a, b) => /^(?:como|que)$/i.test(a) && !/^(?:isso|isto|aquilo)$/i.test(b) || /^como$/i.test(a) ? m : a + ' é ' + b],
+  [re('nto'), 'não'], [re('nep(?=[.!?,…]*$)'), 'né?'], [re('hlm+|hiim+'), 'hum'],
   [/(?<=\p{L})a-(?=l[oa]s?(?!\p{L}))/giu, 'á-'], [/(?<=\p{L})e-(?=l[oa]s?(?!\p{L}))/giu, 'ê-'], [re('arco-iris'), 'arco-íris'], [re('to(?= (?:bem|mal|aqui|indo|com|no|na|cansad))'), 'tô'], [re('q[l1]ie'), 'que'], [re('radio(?=[!?.,…]|$)'), 'rádio'],
   [re('sera'), 'será'], [re('hulas?'), 'hulk'], [re('(e)([ao])(?= \\p{L})'), '$1 $2'], [re('at(?=[,.!?])'), 'aí'],
   [re('\\p{L}{2,}[aei]r(?:a|ao)'), m => { const k = m.toLowerCase(), f = k.endsWith('a') ? k.slice(0, -1) + 'á' : k.slice(0, -2) + 'ão'; return !FUTURO.has(k) && posto.has(f) && (posto.get(f) < 40000 || !posto.has(k)) ? f : m }],
@@ -104,6 +146,10 @@ export function limparOCR(cru, conf = 1) {
   // Pontuação que a OCR solta
   s = s.replace(/ +([,.;:!?])/g, '$1').replace(/([,;:!?])(?=\p{L})/gu, '$1 ').replace(/(\p{L}{2,})\.(?=\p{Lu}\p{L}{2,})/gu, '$1. ').replace(/^\.{1,3}(?=\p{L})/u, '...')
     .replace(/(\p{L})[|\/](?=$|\s)/gu, '$1!').replace(/^[-–|*_~^.,; ]+(?=\p{L})/u, m => m.includes('...') ? '...' : '').replace(/(?<=\p{L})1(?=[ .,!?]|$)/gu, '!').replace(/!{2,}/g, '!').replace(/\?{2,}/g, '?')
+  s = s.replace(/^C(?=[MNRSVTFPBD]\p{Lu}{2,})/u, m => { const w = s.match(/^\p{L}+/u)[0].toLowerCase(), k = w.slice(1); return !posto.has(w) && !nomes.has(w) && (posto.has(k) || acentuadas.has(semAcento(k))) ? '' : m })
+    .replace(/(\.\.\.|\p{L}) ?7$/u, (m, a) => a + '?').replace(/(^|[ (])0(?= \p{L})/gu, '$1O').replace(/(?<=\p{L}) [#&%\/|](?= \p{L})/gu, m => /[&%]/.test(m) ? m : ' É')
+  provaU = provaPagina || temU(s)
+  s = s.replace(/(?<=(?<!\p{L})(?:QU[EF]|QUEM|ONDE|QUAL|ISSO|ISTO|ELE|ELA|VOC[ÊE]|N[ÃA]O|AQUI|TUDO|ESSE|ESSA|ESTE|ESTA) )[&%](?= )|(?:^|(?<=[.!?] ))[&%](?= \p{L})|(?<= )[&%](?= (?:ISSO|UMA?|MUITO|MEU|MINHA|HORA|TARDE|O QUE)(?!\p{L}))/giu, 'É')
   s = desfazerGotico(s)
   if (/\p{Ll}\p{Lu}/u.test(s) || /(?<!\p{L})\p{Lu}{2,}/u.test(s.replace(/(?<!\p{L})(?:ONU|EUA|CIA|TV|NASA|DNA|FBI|HQ|[IVX]+)(?!\p{L})/gu, '')) && /\p{Ll}{2}/u.test(s)) s = s.toUpperCase()
   const letras = s.match(/\p{L}/gu) || [], gritado = letras.filter(c => c !== c.toLowerCase()).length > letras.length * .72
@@ -121,7 +167,7 @@ export function limparOCR(cru, conf = 1) {
 }
 /** Devolve a maiúscula aos nomes próprios conhecidos. */
 export function nomear(s) {
-  return s.replace(nomeRegex(), m => { const n = nomes.get(chave(m)) || nomes.get(chave(m).replace(/ /g, '-')) || nomes.get(chave(m).replace(/-/g, ' ')); return n || m }).replace(/(?<!(?:^|[.!?…,] ?|(?<!\p{L})[oO] |(?<!\p{L})(?:do|ao|no|pelo) ))(Coisa|Fera|Visão|Tempestade)(?!\p{L})/gu, m => m.toLowerCase())
+  return s.replace(nomeRegex(), m => { const n = nomes.get(chave(m)) || nomes.get(chave(m).replace(/ /g, '-')) || nomes.get(chave(m).replace(/-/g, ' ')); return n || m }).replace(/(?<!(?:^|[.!?…,] ?|(?<!\p{L})[oO] |(?<!\p{L})(?:do|ao|no|pelo) ))(Coisa|Fera|Visão|Tempestade|Flash)(?!\p{L})/gu, m => m.toLowerCase()).replace(/(?<!(?:Doutor|Dr\.?|Dr\. |^|[.!?…,]) ?)Destino(?!\p{L})/gu, 'destino')
 }
 const melhorAc = j => acentuadas.has(semAcento(j))
 

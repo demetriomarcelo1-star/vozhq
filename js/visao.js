@@ -336,11 +336,11 @@ export function ordenar(itens, caixa, manga = false) {
 }
 
 /** Assinatura visual (cores do figurino) da região para onde o rabicho aponta. */
-export function assinatura(img, forma, caixaTexto, quadro, evitar) {
+export function assinatura(img, forma, caixaTexto, quadro, evitar, alvo) {
   const { data, width: w, height: h } = img, prop = h / w
   let cx, cy
-  const lado = Math.min((quadro[2] - quadro[0]), (quadro[3] - quadro[1]) * prop) * .3
-  if (forma.rabicho) { cx = forma.rabicho[0] + forma.dir[0] * lado * .55; cy = forma.rabicho[1] + forma.dir[1] * lado * .55 / prop }
+  const lado = alvo ? alvo[2] * .75 : Math.min((quadro[2] - quadro[0]), (quadro[3] - quadro[1]) * prop) * .3
+  if (alvo) [cx, cy] = alvo; else if (forma.rabicho) { cx = forma.rabicho[0] + forma.dir[0] * lado * .55; cy = forma.rabicho[1] + forma.dir[1] * lado * .55 / prop }
   else return null
   const x0 = Math.max(quadro[0], cx - lado * .6), x1 = Math.min(quadro[2], cx + lado * .6), y0 = Math.max(quadro[1], cy - lado * .5 / prop), y1 = Math.min(quadro[3], cy + lado * .8 / prop)
   const H = new Float32Array(16); let n = 0
@@ -383,19 +383,39 @@ function bolhas(p, cx, h, areas) {
   for (const a of out) for (const b of out) if (a !== b && a.a > b.a * 1.4 && a.a < b.a * 12 && Math.hypot(a.x - b.x, a.y - b.y) < h * 3.4) { const d = z => Math.max(0, cx[0] * W - z.x, z.x - cx[2] * W) + Math.max(0, cx[1] * H - z.y, z.y - cx[3] * H); if (d(a) <= d(b) + h * .8 && d(a) < h * 2.6 && (!melhor || a.a > melhor[0].a)) melhor = [a, b] }
   return melhor
 }
-/** Olha para onde o rabicho aponta em dois enquadramentos e compara com a galeria. */
-async function olhar(img, b, q, motor) {
-  const W = img.width, H = img.height, [x, y] = [b.foco[0] * W, b.foco[1] * H], lado = Math.min((q[2] - q[0]) * W, (q[3] - q[1]) * H) * .55, t = new Float32Array(2 * 150528)
-  ;[.7, 1.15].forEach((k, i) => { const l = lado * k, x0 = Math.max(q[0] * W, x - l / 2, 0) | 0, y0 = Math.max(q[1] * H, y - l * .4, 0) | 0; recorte(img, x0, y0, Math.max(x0 + 8, Math.min(q[2] * W, W, x + l / 2) | 0), Math.max(y0 + 8, Math.min(q[3] * H, H, y + l * .6) | 0), t, i * 150528) })
-  return motor.reconhecerRosto(t, 2)
+/**
+ * Procura quem fala no rumo do rabicho: três distâncias, dois enquadramentos, medidos pelo tamanho da letra
+ * (que acompanha o dos rostos). Fica o recorte em que mais claramente há alguém. Os textos são cobertos.
+ */
+async function olhar(img, b, q, motor, textos) {
+  const W = img.width, H = img.height, u = Math.max(6, b.altura * H), Q = [q[0] * W, q[1] * H, q[2] * W, q[3] * H], ql = Math.min(Q[2] - Q[0], Q[3] - Q[1]), t = new Float32Array(6 * 150528), cs = []
+  const cinza = M3.map((m, i) => (.5 - m) / D3[i])
+  for (const d of [3.5, 7.5, 12]) for (const k of [10, 17]) {
+    const l = Math.max(16, Math.min(k * u, ql)), o = cs.length * 150528, x = b.forma.rabicho[0] * W + b.forma.dir[0] * d * u, y = b.forma.rabicho[1] * H + b.forma.dir[1] * d * u
+    const x0 = Math.max(0, Math.min(W - 9, Math.max(Q[0], Math.min(x - l / 2, Q[2] - l)))) | 0, y0 = Math.max(0, Math.min(H - 9, Math.max(Q[1], Math.min(y - l * .42, Q[3] - l)))) | 0, x1 = Math.min(W, x0 + l | 0), y1 = Math.min(H, y0 + l | 0)
+    recorte(img, x0, y0, x1, y1, t, o)
+    for (const c of textos) { const f = (v, a, n, r) => Math.max(0, Math.min(224, Math[r]((v - a) / n * 224))), a = f(c[0] * W, x0, x1 - x0, 'floor'), z = f(c[2] * W, x0, x1 - x0, 'ceil'), e = f(c[1] * H, y0, y1 - y0, 'floor'), g = f(c[3] * H, y0, y1 - y0, 'ceil'); if (a < z) for (let j = e; j < g; j++) for (let n = 0; n < 3; n++) t.fill(cinza[n], o + n * 50176 + j * 224 + a, o + n * 50176 + j * 224 + z) }
+    cs.push([(x0 + x1) / 2 / W, (y0 + y1) / 2 / H, (x1 - x0) / W])
+  }
+  const r = await motor.reconhecerRosto(t, 6); r.alvo = cs[r.melhor]; return r
 }
-/** Galeria: compara vetores com os personagens; devolve { nome: cosseno } e um vetor curto para comparar pessoas entre si. */
-export function comparar(e, galeria) {
-  const { nomes, vies, v } = galeria, sim = {}, curto = new Float32Array(128); let s = 1779033703
-  const soma = new Float32Array(512); for (let i = 0; i < e.length; i++) soma[i % 512] += e[i]; const nt = Math.hypot(...soma) || 1
-  nomes.forEach((n, k) => { let p = 0; for (let i = 0; i < 512; i++) p += soma[i] * v[k * 512 + i]; p = p / (e.length / 512) - vies[k]; if (!(sim[n] > p)) sim[n] = Math.round(p * 1e4) / 1e4 })
-  for (let i = 0; i < 512; i++) { s = Math.imul(s ^ s >>> 15, 2246822519) + i | 0; curto[i % 128] += (s & 65536 ? 1 : -1) * soma[i] / nt }
-  const nc = Math.hypot(...curto) || 1; return { sim, e: Array.from(curto, x => Math.round(x / nc * 300)) }
+/** Compara os recortes com a galeria e com os perfis (sexo, idade, porte). */
+export function comparar(e, galeria, perfis) {
+  const { nomes, vies, v } = galeria, sim = {}, curto = new Float32Array(128), n = e.length / 512 | 0; let s = 1779033703
+  const pt = (i, w, k) => { let p = 0; for (let z = 0; z < 512; z++) p += e[i * 512 + z] * w[k * 512 + z]; return p }
+  const vazio = []; for (let i = 0; i < n; i++) { const q = nomes.map((x, k) => pt(i, v, k) - vies[k]), m = Math.max(...q); let a = 0, b = 0; q.forEach((x, k) => { const y = Math.exp(100 * (x - m)); a += y; if (nomes[k] === '~nada') b += y }); vazio.push(b / a) }
+  const ordem = [...vazio.keys()].sort((a, b) => vazio[a] - vazio[b]), dois = ordem.slice(0, 2), soma = new Float32Array(512); for (const i of dois) for (let z = 0; z < 512; z++) soma[z] += e[i * 512 + z] / dois.length
+  const nt = Math.hypot(...soma) || 1
+  nomes.forEach((x, k) => { const p = soma.reduce((a, y, z) => a + y * v[k * 512 + z], 0) - vies[k]; if (!(sim[x] > p)) sim[x] = Math.round(p * 1e4) / 1e4 })
+  const mu = perfis ? perfis.v.subarray(perfis.v.length - 512) : null // tira o que todo desenho tem em comum
+  for (let i = 0; i < 512; i++) { s = Math.imul(s ^ s >>> 15, 2246822519) + i | 0; curto[i % 128] += (s & 65536 ? 1 : -1) * (soma[i] / nt - (mu ? mu[i] : 0)) }
+  const nc = Math.hypot(...curto) || 1, r = { sim, e: Array.from(curto, x => Math.round(x / nc * 300)), melhor: ordem[0], vazio: vazio[ordem[0]] }
+  if (perfis) {
+    const m = ordem[0], notas = {}; let ini = 0
+    for (const [k, q, media] of perfis.grupos) { const x = []; for (let i = 0; i < q; i++) x.push(pt(m, perfis.v, ini + i)); ini += q; const M = Math.max(...x); notas[k] = (k.length === 1 ? M + Math.log(x.reduce((a, y) => a + Math.exp(100 * (y - M)), 0)) / 100 : M) - media }
+    r.mulher = 1 / (1 + Math.exp(-100 * (notas.f - notas.m))); const cl = Object.entries(notas).filter(x => x[0].length > 1), M = Math.max(...cl.map(x => x[1])), t = cl.reduce((a, x) => a + Math.exp(100 * (x[1] - M)), 0); r.classes = Object.fromEntries(cl.map(([k, x]) => [k, Math.exp(100 * (x - M)) / t]))
+  }
+  return r
 }
 export const semelhanca = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += Math.min(a[i], b[i]); return s }
 
@@ -458,6 +478,6 @@ export async function lerPagina(img, motor, { manga = false, aviso = () => {} } 
     const aqui = so ? [so] : ordenar(baloes.filter(b => b.quadro === j), b => b.forma.caixa || b.caixa, manga)
     aqui.forEach(b => { const a = assinatura(p, b.forma, b.caixa, c, areas); saida.push({ ...b, quadro: c, visual: a?.v || null, foco: a?.foco || null }) })
   }
-  if (motor.reconhecerRosto) { aviso('Reconhecendo personagens'); for (const b of saida) if (b.foco && !['legenda', 'solto', 'titulo'].includes(b.forma.tipo) && b.foco.every(z => z > 0 && z < 1)) try { b.rosto = await olhar(img, b, b.quadro, motor) } catch (e) { console.warn('rosto', e) } }
+  if (motor.reconhecerRosto) { aviso('Reconhecendo personagens'); const textos = baloes.map(b => b.caixa); for (const b of saida) if (b.forma.rabicho && !['legenda', 'solto', 'titulo'].includes(b.forma.tipo)) try { b.rosto = await olhar(img, b, b.quadro, motor, textos); if (b.rosto.vazio < .5) { const a = assinatura(p, b.forma, b.caixa, b.quadro, areas, b.rosto.alvo); b.foco = b.rosto.alvo.slice(0, 2); b.lado = b.rosto.alvo[2]; if (a) b.visual = a.v } } catch (e) { console.warn('rosto', e) } }
   return { baloes: saida, quadros: ordemQ.filter(q => q.j >= 0).map(q => q.c) }
 }

@@ -102,6 +102,10 @@ function montar(buf, r, pan) {
   let salaExtra = r.sala, grande = false
   switch (r.efeito) {
     case 'monstro': fora.gain.value *= .42; fonte(r.tom * .985, .45, cab); por(filtro('lowshelf', 190, 7)); por(filtro('highshelf', 5200, -3)); r.gas = Math.max(r.gas, .3); break
+    case 'titan': fora.gain.value *= .58; por(filtro('lowshelf', 210, 7)); por(filtro('peaking', 2600, 2.5)); r.gas = Math.max(r.gas, .16); salaExtra += .08; grande = true; break
+    case 'velho': { const l = ctx.createOscillator(), g = ctx.createGain(); l.frequency.value = 5.4; g.gain.value = .016; l.connect(g); g.connect(principal.playbackRate); l.start(); fontes.push(l); por(filtro('lowshelf', 200, -3)); por(filtro('peaking', 3000, 3)); break }
+    case 'bruto': fora.gain.value *= .62; por(filtro('lowshelf', 230, 5)); por(filtro('highshelf', 5600, -3)); r.gas = Math.max(r.gas, .18); break
+    case 'rocha': { fora.gain.value *= .55; const m = ctx.createGain(); m.gain.value = .78; for (const [hz, q] of [[31, .16], [47, .1]]) { const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'triangle'; o.frequency.value = hz; g.gain.value = q; o.connect(g); g.connect(m.gain); o.start(); fontes.push(o) } por(m); por(filtro('lowshelf', 200, 7)); por(filtro('highshelf', 5000, -4)); r.gas = Math.max(r.gas, .3); break }
     case 'abismo': fonte(r.tom * .97, .55, cab); por(filtro('lowshelf', 170, 6)); salaExtra += .28; grande = true; break
     case 'divino': por(filtro('lowshelf', 180, 3)); salaExtra += .12; grande = true; break
     case 'armadura': { por(filtro('highpass', 260)); por(filtro('peaking', 2100, 7, .9)); por(filtro('lowpass', 6200)); const d = ctx.createDelay(.05), g = ctx.createGain(); d.delayTime.value = .011; g.gain.value = .42; no.connect(d); d.connect(g); g.connect(fora); r.gas = Math.max(r.gas, .12); break }
