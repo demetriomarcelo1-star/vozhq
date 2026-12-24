@@ -1,0 +1,463 @@
+// VozHQ · Visão: encontra quadros, balões, texto, rabichos e a "assinatura" visual de quem fala.
+// Código puro (sem DOM): roda no navegador, no worker e no Node dos testes.
+
+const limite = (v, a, b) => v < a ? a : v > b ? b : v
+const mediana = a => a.length ? [...a].sort((x, y) => x - y)[a.length >> 1] : 0
+
+/** Redimensiona RGBA por média de área (reduz) ou bilinear (amplia). */
+export function redimensionar(img, w2, h2) {
+  const { data, width: w, height: h } = img, out = new Uint8ClampedArray(w2 * h2 * 4)
+  const sx = w / w2, sy = h / h2
+  if (sx > 1.4 || sy > 1.4) {
+    for (let y = 0; y < h2; y++) {
+      const y0 = Math.floor(y * sy), y1 = Math.max(y0 + 1, Math.min(h, Math.floor((y + 1) * sy)))
+      for (let x = 0; x < w2; x++) {
+        const x0 = Math.floor(x * sx), x1 = Math.max(x0 + 1, Math.min(w, Math.floor((x + 1) * sx)))
+        let r = 0, g = 0, b = 0, n = 0
+        for (let j = y0; j < y1; j++) for (let i = x0, k = (j * w + x0) * 4; i < x1; i++, k += 4) { r += data[k]; g += data[k + 1]; b += data[k + 2]; n++ }
+        const o = (y * w2 + x) * 4
+        out[o] = r / n; out[o + 1] = g / n; out[o + 2] = b / n; out[o + 3] = 255
+      }
+    }
+  } else {
+    for (let y = 0; y < h2; y++) {
+      const fy = limite((y + .5) * sy - .5, 0, h - 1), y0 = fy | 0, y1 = Math.min(h - 1, y0 + 1), ty = fy - y0
+      for (let x = 0; x < w2; x++) {
+        const fx = limite((x + .5) * sx - .5, 0, w - 1), x0 = fx | 0, x1 = Math.min(w - 1, x0 + 1), tx = fx - x0
+        const a = (y0 * w + x0) * 4, b = (y0 * w + x1) * 4, c = (y1 * w + x0) * 4, d = (y1 * w + x1) * 4, o = (y * w2 + x) * 4
+        for (let k = 0; k < 3; k++) out[o + k] = (data[a + k] * (1 - tx) + data[b + k] * tx) * (1 - ty) + (data[c + k] * (1 - tx) + data[d + k] * tx) * ty
+        out[o + 3] = 255
+      }
+    }
+  }
+  return { data: out, width: w2, height: h2 }
+}
+
+export function recortar(img, x0, y0, x1, y1) {
+  x0 = Math.max(0, x0 | 0); y0 = Math.max(0, y0 | 0); x1 = Math.min(img.width, Math.ceil(x1)); y1 = Math.min(img.height, Math.ceil(y1))
+  const w = Math.max(1, x1 - x0), h = Math.max(1, y1 - y0), out = new Uint8ClampedArray(w * h * 4)
+  for (let y = 0; y < h; y++) out.set(img.data.subarray(((y + y0) * img.width + x0) * 4, ((y + y0) * img.width + x0 + w) * 4), y * w * 4)
+  return { data: out, width: w, height: h }
+}
+
+// ─────────────────────────── texto ───────────────────────────
+
+/** Entrada do detector (PP-OCR det): BGR normalizado ImageNet. */
+export function tensorDetector(img, lado = 1280) {
+  const k = Math.min(lado / Math.max(img.width, img.height), 2)
+  const w = Math.max(32, Math.round(img.width * k / 32) * 32), h = Math.max(32, Math.round(img.height * k / 32) * 32)
+  const p = redimensionar(img, w, h), n = w * h, t = new Float32Array(n * 3)
+  const m = [.485, .456, .406], s = [.229, .224, .225]
+  for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) t[c * n + i] = (p.data[i * 4 + 2 - c] / 255 - m[c]) / s[c]
+  return { t, w, h }
+}
+
+/** Mapa de probabilidade → caixas de linha, em coordenadas da imagem original. */
+export function caixasDeLinha(prob, w, h, W, H) {
+  const visto = new Uint8Array(w * h), fila = new Int32Array(w * h), out = []
+  for (let i = 0; i < w * h; i++) {
+    if (visto[i] || prob[i] < .3) continue
+    let a = 0, b = 1, x0 = w, y0 = h, x1 = 0, y1 = 0, soma = 0
+    fila[0] = i; visto[i] = 1
+    // Momentos: estimam a inclinação da linha.
+    let mx = 0, my = 0, mxx = 0, mxy = 0
+    while (a < b) {
+      const k = fila[a++], x = k % w, y = (k / w) | 0
+      soma += prob[k]; mx += x; my += y; mxx += x * x; mxy += x * y
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y
+      for (let d = 0; d < 4; d++) {
+        const v = d === 0 ? k - 1 : d === 1 ? k + 1 : d === 2 ? k - w : k + w
+        if (d === 0 && !x || d === 1 && x === w - 1 || v < 0 || v >= w * h || visto[v] || prob[v] < .3) continue
+        visto[v] = 1; fila[b++] = v
+      }
+    }
+    if (b < 12 || soma / b < .5) continue
+    const bw = x1 - x0 + 1, bh = y1 - y0 + 1
+    const vx = mxx / b - (mx / b) ** 2, cov = mxy / b - (mx / b) * (my / b), incl = bw > bh * 2 && vx > 1 ? cov / vx : 0
+    const alt = b / bw // altura média real do núcleo (imune à inclinação)
+    const d = Math.min(bh, alt * 1.6) * bw * 1.55 / (2 * (bw + Math.min(bh, alt * 1.6)))
+    out.push({ x0: Math.max(0, (x0 - d) * W / w), y0: Math.max(0, (y0 - d) * H / h), x1: Math.min(W, (x1 + 1 + d) * W / w), y1: Math.min(H, (y1 + 1 + d) * H / h), nota: soma / b, incl: Math.abs(incl) > .025 && Math.abs(incl) < .6 ? incl * (H / h) / (W / w) : 0 })
+  }
+  return out
+}
+
+/** Recorta uma linha (corrigindo inclinação) e prepara para o reconhecedor (altura 48). */
+export function tensorLinha(img, c, alt = 48) {
+  const w = c.x1 - c.x0, hCheia = c.y1 - c.y0, sobe = Math.abs(c.incl || 0) * w, h = Math.max(4, hCheia - sobe * .92)
+  const W = limite(Math.round(w / h * alt), 16, 1600), t = new Float32Array(3 * alt * W), n = alt * W
+  const cx = (c.x0 + c.x1) / 2, cy = (c.y0 + c.y1) / 2, { data, width, height } = img
+  const sx = w / W, sy = h / alt, am = Math.max(1, Math.round(Math.min(sx, sy)))
+  for (let y = 0; y < alt; y++) for (let x = 0; x < W; x++) {
+    let r = 0, g = 0, b = 0
+    const X = c.x0 + (x + .5) * sx, Y = cy + (y + .5 - alt / 2) * sy + (X - cx) * (c.incl || 0)
+    for (let j = 0; j < am; j++) for (let i = 0; i < am; i++) {
+      const fx = limite(X + (i + .5) / am * sx - sx / 2 - .5, 0, width - 1.001), fy = limite(Y + (j + .5) / am * sy - sy / 2 - .5, 0, height - 1.001)
+      const ix = fx | 0, iy = fy | 0, tx = fx - ix, ty = fy - iy, k = (iy * width + ix) * 4, l = k + width * 4
+      const p = (1 - tx) * (1 - ty), q = tx * (1 - ty), u = (1 - tx) * ty, v = tx * ty
+      r += data[k] * p + data[k + 4] * q + data[l] * u + data[l + 4] * v
+      g += data[k + 1] * p + data[k + 5] * q + data[l + 1] * u + data[l + 5] * v
+      b += data[k + 2] * p + data[k + 6] * q + data[l + 2] * u + data[l + 6] * v
+    }
+    const o = y * W + x, d = am * am * 127.5
+    t[o] = b / d - 1; t[n + o] = g / d - 1; t[2 * n + o] = r / d - 1
+  }
+  return { t, W }
+}
+
+const PERMITIDAS = new Set([..."ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ÁÀÂÃÉÊÍÓÔÕÚÜÇÑáàâãéêíóôõúüçñ.,;:!?¡¿'\"“”‘’«»()[]-–—…/&%$#*+=ºª° "])
+export function prepararAlfabeto(texto) {
+  const lista = ['', ...texto.split('\n').map(s => s.replace('\r', '')), ' ']
+  return { lista, usar: lista.map((c, i) => i && PERMITIDAS.has(c) ? i : -1).filter(i => i > 0) }
+}
+
+/** CTC restrito ao alfabeto latino/português: elimina símbolos impossíveis. */
+export function decodificar(dados, T, C, alf) {
+  let ant = 0, s = '', soma = 0, n = 0
+  const conf = []
+  for (let t = 0; t < T; t++) {
+    const o = t * C; let mi = 0, mv = dados[o]
+    for (const i of alf.usar) if (dados[o + i] > mv) { mv = dados[o + i]; mi = i }
+    if (mi && mi !== ant) { s += alf.lista[mi]; soma += mv; n++; conf.push(mv) }
+    ant = mi
+  }
+  return { texto: s, conf: n ? soma / n : 0, letras: conf }
+}
+
+// ─────────────────────────── regiões ───────────────────────────
+
+function luz(d, k) { return d[k] * .299 + d[k + 1] * .587 + d[k + 2] * .114 }
+
+/** Agrupa linhas de um mesmo balão, respeitando o contorno que separa balões encostados. */
+export function agruparLinhas(linhas, img, mini) {
+  const { data, width: W } = img, n = linhas.length, pai = [...Array(n).keys()]
+  const raiz = i => pai[i] === i ? i : pai[i] = raiz(pai[i])
+  const alturaDe = l => (l.y1 - l.y0) - Math.abs(l.incl || 0) * (l.x1 - l.x0) * .9
+  const papel = l => { // cor mais comum na linha: o traço das letras é sempre minoria
+    const m = new Map(), f = l.h * .3, x0 = Math.max(0, l.x0 - f | 0), x1 = Math.min(W, l.x1 + f), y0 = Math.max(0, l.y0 | 0), y1 = Math.min(img.height, l.y1)
+    for (let y = y0; y < y1; y += 2) for (let x = x0; x < x1; x += 3) { const k = (y * W + x) * 4, c = (data[k] >> 5) * 64 + (data[k + 1] >> 5) * 8 + (data[k + 2] >> 5); let e = m.get(c); if (!e) m.set(c, e = [0, 0, 0, 0]); e[0]++; e[1] += data[k]; e[2] += data[k + 1]; e[3] += data[k + 2] }
+    const t = [...m.values()].sort((a, b) => b[0] - a[0])[0]; return t ? [t[1] / t[0], t[2] / t[0], t[3] / t[0]] : [255, 255, 255]
+  }
+  for (const l of linhas) { l.h = alturaDe(l); l.papel = papel(l) }
+  // Duas linhas são do mesmo balão quando o papel em volta delas é contínuo:
+  // o contorno desenhado entre balões vizinhos interrompe esse caminho.
+  const rot = new Int32Array(mini.width * mini.height), esc = mini.width / W
+  const areas = [0]; for (const l of linhas) l.reg = regiaoDoPapel(mini, l, esc, rot, areas)
+  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+    const a = linhas[i], b = linhas[j], h = Math.min(a.h, b.h), H = Math.max(a.h, b.h)
+    if (H > h * 1.7) continue
+    const cor = Math.abs(a.papel[0] - b.papel[0]) + Math.abs(a.papel[1] - b.papel[1]) + Math.abs(a.papel[2] - b.papel[2])
+    if (cor > 110) continue
+    const sx = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0), sy = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0)
+    const menor = Math.min(a.x1 - a.x0, b.x1 - b.x0)
+    if (sy > h * .55) { // mesma linha partida em dois pedaços
+      if (sx > -h * 1.1 && (a.reg === b.reg || semTraco(img, a, b))) pai[raiz(i)] = raiz(j)
+    } else if (-sy < h * .95 && sx > menor * .35 && (a.reg === b.reg || -sy < h * .5 && sx > menor * .5 && cor < 60 && !tracoEntre(img, a, b))) pai[raiz(i)] = raiz(j)
+  }
+  const g = new Map()
+  linhas.forEach((l, i) => { const r = raiz(i); if (!g.has(r)) g.set(r, []); g.get(r).push(l) })
+  return [...g.values()].map(ls => {
+    const h = mediana(ls.map(l => l.h))
+    // Ordena em linhas visuais e, dentro delas, da esquerda para a direita.
+    ls.sort((a, b) => (a.y0 + a.y1) - (b.y0 + b.y1))
+    const fileiras = []
+    for (const l of ls) {
+      const f = fileiras.at(-1), c = (l.y0 + l.y1) / 2
+      if (f && Math.abs(c - f.c) < h * .5) { f.itens.push(l); f.c = (f.c * (f.itens.length - 1) + c) / f.itens.length } else fileiras.push({ c, itens: [l] })
+    }
+    for (const f of fileiras) f.itens.sort((a, b) => a.x0 - b.x0)
+    return {
+      linhas: fileiras.map(f => f.itens), h,
+      x0: Math.min(...ls.map(l => l.x0)), y0: Math.min(...ls.map(l => l.y0)), x1: Math.max(...ls.map(l => l.x1)), y1: Math.max(...ls.map(l => l.y1)),
+      papel: [0, 1, 2].map(k => mediana(ls.map(l => l.papel[k])))
+    }
+  })
+}
+/** Há um contorno desenhado atravessando o vão entre duas linhas empilhadas? */
+function tracoEntre({ data, width: W }, a, b) {
+  const [c, d] = a.y0 < b.y0 ? [a, b] : [b, a], x0 = Math.max(a.x0, b.x0) | 0, x1 = Math.min(a.x1, b.x1) | 0, p = luz(a.papel, 0)
+  const y0 = Math.min(c.y1, d.y0) - 1 | 0, y1 = Math.max(c.y1, d.y0) + 1 | 0; let cheias = 0, n = 0
+  for (let x = x0; x < x1; x += 2) { n++; for (let y = y0; y <= y1; y++) if (Math.abs(luz(data, (y * W + x) * 4) - p) > 90) { cheias++; break } }
+  return cheias > n * .8
+}
+function regiaoDoPapel({ data, width: w, height: h }, l, esc, rot, areas) {
+  const [pr, pg, pb] = l.papel, m = Math.max(2, Math.round(l.h * esc * .28)), x0 = Math.round(l.x0 * esc), x1 = Math.round(l.x1 * esc), y0 = Math.round(l.y0 * esc), y1 = Math.round(l.y1 * esc)
+  const ok = i => { const k = i * 4; return Math.abs(data[k] - pr) + Math.abs(data[k + 1] - pg) + Math.abs(data[k + 2] - pb) < 105 }
+  const toca = new Map()
+  const ver = (x, y) => {
+    if (x < 0 || y < 0 || x >= w || y >= h) return; const s = y * w + x
+    if (!rot[s]) {
+      if (!ok(s)) return
+      const id = areas.length, fila = [s]; let n = 0; rot[s] = id
+      while (fila.length) { const i = fila.pop(), c = i % w; n++; for (const v of [c ? i - 1 : -1, c < w - 1 ? i + 1 : -1, i - w, i + w]) if (v >= 0 && v < w * h && !rot[v] && ok(v)) { rot[v] = id; fila.push(v) } }
+      areas.push(n)
+    }
+    toca.set(rot[s], (toca.get(rot[s]) || 0) + 1)
+  }
+  for (let x = x0; x < x1; x++) for (const y of [y0 - 1, y0, y1 - 1, y1]) ver(x, y)
+  for (let y = y0; y < y1; y++) for (const x of [x0 - m, x0 - 1, x1, x1 + m]) ver(x, y)
+  // Entre linhas apertadas sobram bolsões de papel; o balão é a maior região tocada.
+  return [...toca].filter(t => t[1] > 3).sort((a, b) => areas[b[0]] - areas[a[0]])[0]?.[0] || -1 - x0 - y0 * w
+}
+function semTraco({ data, width: W }, a, b) {
+  const [e, d] = a.x0 < b.x0 ? [a, b] : [b, a], y0 = Math.max(a.y0, b.y0) | 0, y1 = Math.min(a.y1, b.y1) | 0
+  if (d.x0 - e.x1 < 2) return true
+  let c = 0, t = 0; const claro = luz(a.papel, 0)
+  for (let y = y0; y < y1; y += 2) { t++; for (let x = e.x1 | 0; x < d.x0; x++) if (Math.abs(luz(data, (y * W + x) * 4) - claro) > 85) { c++; break } }
+  return c / Math.max(1, t) < .7
+}
+
+/** Forma do balão: preenche o papel em volta do texto e mede retângulo, serrilhado e rabicho. */
+export function formaDoBalao(g, img, esc) {
+  const { data, width: w, height: h } = img
+  const x0 = Math.round(g.x0 * esc), y0 = Math.round(g.y0 * esc), x1 = Math.round(g.x1 * esc), y1 = Math.round(g.y1 * esc)
+  const bw = x1 - x0, bh = y1 - y0, m = Math.round(Math.max(bw, bh, g.h * esc * 3) * 1.1)
+  const X0 = Math.max(0, x0 - m), Y0 = Math.max(0, y0 - m), X1 = Math.min(w, x1 + m), Y1 = Math.min(h, y1 + m), W = X1 - X0, H = Y1 - Y0
+  if (W < 6 || H < 6) return { tipo: 'solto' }
+  const [pr, pg, pb] = g.papel, perto = k => Math.abs(data[k] - pr) + Math.abs(data[k + 1] - pg) + Math.abs(data[k + 2] - pb) < 100
+  const masc = new Uint8Array(W * H), fila = []
+  const por = (x, y) => { if (x < 0 || y < 0 || x >= W || y >= H) return; const i = y * W + x; if (masc[i]) return; if (perto(((y + Y0) * w + x + X0) * 4)) { masc[i] = 1; fila.push(i) } }
+  for (let x = x0; x < x1; x += 2) { por(x - X0, y0 - Y0); por(x - X0, y1 - Y0 - 1) }
+  for (const f of g.linhas) for (const l of f) for (let x = l.x0 * esc; x < l.x1 * esc; x += 3) por(Math.round(x) - X0, Math.round(l.y1 * esc) - Y0)
+  while (fila.length) { const i = fila.pop(), x = i % W, y = (i / W) | 0; por(x - 1, y); por(x + 1, y); por(x, y - 1); por(x, y + 1) }
+  for (let y = Math.max(0, y0 - Y0); y < y1 - Y0; y++) for (let x = Math.max(0, x0 - X0); x < x1 - X0; x++) masc[y * W + x] = 1
+  let area = 0, l = W, r = 0, t = H, b = 0, borda = 0
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (masc[y * W + x]) {
+    area++; if (x < l) l = x; if (x > r) r = x; if (y < t) t = y; if (y > b) b = y
+    if (x === 0 || y === 0 || x === W - 1 || y === H - 1) borda++
+  }
+  const vazou = borda > (W + H) * .12 || area > Math.max(bw * bh, 1) * 7 + 400
+  const sat = Math.max(pr, pg, pb) - Math.min(pr, pg, pb), claro = luz(g.papel, 0)
+  if (vazou) return { tipo: 'solto', sat, claro }
+  const cw = r - l + 1, ch = b - t + 1, ret = area / (cw * ch)
+  // Corpo = abertura morfológica (distância de Chebyshev). O que sobra e se afasta é o rabicho.
+  const D = new Int16Array(W * H)
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = y * W + x; if (masc[i]) D[i] = x && y ? Math.min(D[i - 1], D[i - W], D[i - W - 1], x < W - 1 ? D[i - W + 1] : 0) + 1 : 1 }
+  for (let y = H - 1; y >= 0; y--) for (let x = W - 1; x >= 0; x--) { const i = y * W + x; if (masc[i]) D[i] = Math.min(D[i], x < W - 1 && y < H - 1 ? Math.min(D[i + 1], D[i + W], D[i + W + 1], x ? D[i + W - 1] : 0) + 1 : 1) }
+  const raio = Math.max(3, Math.round(Math.min(cw, ch) * .13))
+  const corpo = new Uint8Array(W * H)
+  for (let y = t; y <= b; y++) for (let x = l; x <= r; x++) if (D[y * W + x] > raio)
+    for (let j = Math.max(0, y - raio); j <= Math.min(H - 1, y + raio); j++) corpo.fill(1, j * W + Math.max(0, x - raio), j * W + Math.min(W, x + raio + 1))
+  const vis = new Uint8Array(W * H), cx = ((x0 + x1) / 2) - X0, cy = ((y0 + y1) / 2) - Y0
+  let melhor = null, residuos = 0
+  for (let i = 0; i < W * H; i++) {
+    if (!masc[i] || corpo[i] || vis[i]) continue
+    const q = [i]; vis[i] = 1; let n = 0, ponta = null, longe = -1, perto0 = 1e9
+    while (q.length) {
+      const k = q.pop(), x = k % W, y = (k / W) | 0; n++
+      const dx = Math.max(x0 - X0 - x, 0, x - (x1 - X0)), dy = Math.max(y0 - Y0 - y, 0, y - (y1 - Y0)), d = Math.hypot(dx, dy)
+      if (d > longe) { longe = d; ponta = [x, y] } if (d < perto0) perto0 = d
+      for (const v of [x ? k - 1 : -1, x < W - 1 ? k + 1 : -1, k - W, k + W]) if (v >= 0 && v < W * H && masc[v] && !corpo[v] && !vis[v]) { vis[v] = 1; q.push(v) }
+    }
+    if (n < 8) continue
+    residuos++
+    const nota = (longe - perto0) + longe * .5
+    if (longe - perto0 > g.h * esc * .45 && (!melhor || nota > melhor.nota)) melhor = { nota, ponta }
+  }
+  // Nuvem de pensamento: gomos redondos para fora. Grito: pontas para fora.
+  const perfil = [], N = 180
+  for (let k = 0; k < N; k++) { const an = k * 2 * Math.PI / N, ex = Math.cos(an) * cw / 2, ey = Math.sin(an) * ch / 2; let s = 1.05; for (; s > .3; s -= .01) { const px = Math.round((l + r) / 2 + ex * s * 1.35), py = Math.round((t + b) / 2 + ey * s * 1.35); if (px >= 0 && py >= 0 && px < W && py < H && masc[py * W + px]) break } perfil.push(s) }
+  let fora = 0, dentroP = 0, cantos = 0
+  for (let k = 0; k < N; k++) { const d2 = perfil[(k + 2) % N] + perfil[(k + N - 2) % N] - 2 * perfil[k]; if (d2 < -.045) fora++; else if (d2 > .045) dentroP++; cantos++ }
+  const forma = { sat, claro, ret, pontas: fora, dobras: dentroP, residuos, caixa: [(l + X0) / w, (t + Y0) / h, (r + 1 + X0) / w, (b + 1 + Y0) / h] }
+  forma.tipo = ret > .9 && !melhor || ret > .93 || ret > .88 && sat > 24 ? 'legenda' : residuos >= 8 && fora + dentroP > 60 ? 'grito' : residuos >= 11 ? 'nuvem' : 'balao'
+  if (melhor && forma.tipo !== 'legenda') {
+    const px = melhor.ponta[0], py = melhor.ponta[1], n = Math.hypot(px - cx, py - cy) || 1
+    forma.rabicho = [(px + X0) / w, (py + Y0) / h]; forma.dir = [(px - cx) / n, (py - cy) / n]
+  }
+  return forma
+}
+
+// ─────────────────────────── quadros ───────────────────────────
+
+/** Encontra quadros pela sarjeta (cor da margem) e devolve caixas normalizadas. */
+export function acharQuadros(img) {
+  const { data, width: w, height: h } = img, n = w * h, conta = new Map()
+  for (let i = 0; i < w; i += 2) for (const y of [2, h - 3]) somar(y * w + i)
+  for (let i = 0; i < h; i += 2) for (const x of [2, w - 3]) somar(i * w + x)
+  function somar(i) { const k = i * 4, c = (data[k] >> 5) << 6 | (data[k + 1] >> 5) << 3 | data[k + 2] >> 5, v = conta.get(c) || [0, 0, 0, 0]; v[0]++; v[1] += data[k]; v[2] += data[k + 1]; v[3] += data[k + 2]; conta.set(c, v) }
+  const top = [...conta.values()].sort((a, b) => b[0] - a[0])[0], cor = [top[1] / top[0], top[2] / top[0], top[3] / top[0]]
+  const neutra = Math.max(...cor) - Math.min(...cor) < 40
+  const alvo = neutra && top[0] / (w + h) > .16 ? cor : [250, 250, 250]
+  const f = new Uint8Array(n)
+  for (let i = 0; i < n; i++) { const k = i * 4; f[i] = Math.abs(data[k] - alvo[0]) + Math.abs(data[k + 1] - alvo[1]) + Math.abs(data[k + 2] - alvo[2]) < 78 ? 1 : 0 }
+  // Corte recursivo pelas sarjetas: já devolve a ordem de leitura ocidental.
+  const quadros = []
+  function perfil(x0, y0, x1, y1, horiz) {
+    const N = horiz ? y1 - y0 : x1 - x0, M = horiz ? x1 - x0 : y1 - y0, cheio = new Uint8Array(N)
+    for (let a = 0; a < N; a++) { let c = 0; for (let b = 0; b < M; b++) c += f[horiz ? (y0 + a) * w + x0 + b : (y0 + b) * w + x0 + a]; 
+      // Na sarjeta de verdade as pontas também são margem; num balão que cruza o quadro, não.
+      const e = Math.max(3, M * .012 | 0); let p = 0
+      for (let b = 0; b < e; b++) { p += f[horiz ? (y0 + a) * w + x0 + b : (y0 + b) * w + x0 + a]; p += f[horiz ? (y0 + a) * w + x0 + M - 1 - b : (y0 + M - 1 - b) * w + x0 + a] }
+      cheio[a] = c >= M * .965 && p >= e * 2 * .85 ? 1 : 0 }
+    return cheio
+  }
+  function dividir(x0, y0, x1, y1, prof) {
+    // apara margens
+    const lin = perfil(x0, y0, x1, y1, true); let a = 0, b = lin.length; while (a < b && lin[a]) a++; while (b > a && lin[b - 1]) b--
+    y1 = y0 + b; y0 += a
+    if (y1 - y0 < h * .035) return
+    const col = perfil(x0, y0, x1, y1, false); a = 0; b = col.length; while (a < b && col[a]) a++; while (b > a && col[b - 1]) b--
+    x1 = x0 + b; x0 += a
+    if (x1 - x0 < w * .05) return
+    if (prof < 9) for (const horiz of [true, false]) {
+      const p = perfil(x0, y0, x1, y1, horiz), min = horiz ? h * .045 : w * .06, cortes = []; let ini = -1, ult = 0
+      for (let i = 0; i <= p.length; i++) {
+        if (i < p.length && p[i]) { if (ini < 0) ini = i } else if (ini >= 0) {
+          if (i - ini >= Math.max(2, w * .0035) && ini - ult > min && p.length - i > min) { cortes.push([ult, ini]); ult = i }
+          ini = -1
+        }
+      }
+      if (cortes.length) {
+        cortes.push([ult, p.length])
+        for (const [s, e] of cortes) horiz ? dividir(x0, y0 + s, x1, y0 + e, prof + 1) : dividir(x0 + s, y0, x0 + e, y1, prof + 1)
+        return
+      }
+    }
+    if ((x1 - x0) * (y1 - y0) > n * .008) quadros.push([x0 / w, y0 / h, x1 / w, y1 / h])
+  }
+  dividir(0, 0, w, h, 0)
+  return quadros.length ? quadros : [[0, 0, 1, 1]]
+}
+
+const area = b => Math.max(0, b[2] - b[0]) * Math.max(0, b[3] - b[1])
+const inter = (a, b) => area([Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.min(a[2], b[2]), Math.min(a[3], b[3])])
+
+/** Ordena caixas por corte XY recursivo. mangá = direita → esquerda. */
+export function ordenar(itens, caixa, manga = false) {
+  if (itens.length < 2) return itens
+  const corte = (eixo, inv) => {
+    const s = [...itens].sort((a, b) => caixa(a)[eixo] - caixa(b)[eixo]), grupos = [[s[0]]]; let fim = caixa(s[0])[eixo + 2]
+    for (const i of s.slice(1)) { const c = caixa(i), tol = (c[eixo + 2] - c[eixo]) * .22; if (c[eixo] >= fim - tol) grupos.push([i]); else grupos.at(-1).push(i); fim = Math.max(fim, c[eixo + 2]) }
+    return grupos.length > 1 ? (inv ? grupos.reverse() : grupos) : null
+  }
+  const g = corte(1, false) || corte(0, manga)
+  if (g) return g.flatMap(x => ordenar(x, caixa, manga))
+  return [...itens].sort((a, b) => { const p = caixa(a), q = caixa(b); return (p[1] - q[1]) * 1.3 + (manga ? -1 : 1) * (p[0] - q[0]) * .55 })
+}
+
+/** Assinatura visual (cores do figurino) da região para onde o rabicho aponta. */
+export function assinatura(img, forma, caixaTexto, quadro, evitar) {
+  const { data, width: w, height: h } = img, prop = h / w
+  let cx, cy
+  const lado = Math.min((quadro[2] - quadro[0]), (quadro[3] - quadro[1]) * prop) * .3
+  if (forma.rabicho) { cx = forma.rabicho[0] + forma.dir[0] * lado * .55; cy = forma.rabicho[1] + forma.dir[1] * lado * .55 / prop }
+  else return null
+  const x0 = Math.max(quadro[0], cx - lado * .6), x1 = Math.min(quadro[2], cx + lado * .6), y0 = Math.max(quadro[1], cy - lado * .5 / prop), y1 = Math.min(quadro[3], cy + lado * .8 / prop)
+  const H = new Float32Array(16); let n = 0
+  for (let y = y0 * h | 0; y < y1 * h; y += 1) for (let x = x0 * w | 0; x < x1 * w; x += 1) {
+    if (evitar.some(b => x / w > b[0] && x / w < b[2] && y / h > b[1] && y / h < b[3])) continue
+    const k = (y * w + x) * 4, r = data[k], g = data[k + 1], b = data[k + 2], M = Math.max(r, g, b), m = Math.min(r, g, b), s = M - m
+    let i
+    if (M < 60) i = 12; else if (s < 38) i = M > 205 ? 15 : M > 130 ? 14 : 13
+    else { let t = M === r ? ((g - b) / s + 6) % 6 : M === g ? (b - r) / s + 2 : (r - g) / s + 4; i = Math.floor(t * 2 + .5) % 12 }
+    H[i] += i === 12 ? .35 : i === 15 ? .5 : 1; n++
+  }
+  if (n < 60) return null
+  let t = 0; for (const v of H) t += v
+  return { v: Array.from(H, v => Math.round(v / t * 1000) / 1000), foco: [cx, cy] }
+}
+// ───────── quem está na arte: recortes para o reconhecedor de personagens ─────────
+const M3 = [.48145466, .4578275, .40821073], D3 = [.26862954, .26130258, .27577711]
+/** Reduz um recorte (px) para 224×224 com média de área e normaliza. */
+function recorte(img, x0, y0, x1, y1, out, o) {
+  const { data, width: w } = img, n = 224, fx = (x1 - x0) / n, fy = (y1 - y0) / n
+  for (let j = 0; j < n; j++) { const a = y0 + j * fy | 0, b = Math.max(a + 1, y0 + (j + 1) * fy | 0)
+    for (let i = 0; i < n; i++) { const c = x0 + i * fx | 0, d = Math.max(c + 1, x0 + (i + 1) * fx | 0); let r = 0, g = 0, z = 0, q = 0
+      for (let y = a; y < b; y++) for (let x = c; x < d; x++) { const k = (y * w + x) * 4; r += data[k]; g += data[k + 1]; z += data[k + 2]; q++ }
+      const p = j * n + i; out[o + p] = (r / q / 255 - M3[0]) / D3[0]; out[o + 50176 + p] = (g / q / 255 - M3[1]) / D3[1]; out[o + 100352 + p] = (z / q / 255 - M3[2]) / D3[2] } }
+}
+/** Pensamento: bolinhas brancas de contorno escuro, cada vez menores, saindo do balão. */
+function bolhas(p, cx, h, areas) {
+  const { data, width: W, height: H } = p, m = h * 4.5, x0 = Math.max(0, cx[0] * W - m) | 0, y0 = Math.max(0, cx[1] * H - m) | 0, x1 = Math.min(W, cx[2] * W + m) | 0, y1 = Math.min(H, cx[3] * H + m) | 0, w = x1 - x0, vis = new Uint8Array(w * (y1 - y0)), out = []
+  const claro = (x, y) => { const k = (y * W + x) * 4; return Math.min(data[k], data[k + 1], data[k + 2]) > 205 }, escuro = (x, y) => { if (x < 0 || y < 0 || x >= W || y >= H) return false; const k = (y * W + x) * 4; return data[k] + data[k + 1] + data[k + 2] < 400 }
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+    if (vis[(y - y0) * w + x - x0] || !claro(x, y)) continue
+    const f = [[x, y]]; vis[(y - y0) * w + x - x0] = 1; let l = x, r = x, t = y, b = y
+    for (let i = 0; i < f.length; i++) { const [a, c] = f[i]; if (a < l) l = a; if (a > r) r = a; if (c < t) t = c; if (c > b) b = c; for (const [d, e] of [[a + 1, c], [a - 1, c], [a, c + 1], [a, c - 1]]) if (d >= x0 && d < x1 && e >= y0 && e < y1 && !vis[(e - y0) * w + d - x0] && claro(d, e)) { vis[(e - y0) * w + d - x0] = 1; f.push([d, e]) } }
+    const bw = r - l + 1, bh = b - t + 1, ch = f.length / (bw * bh); if (Math.max(bw, bh) < h * .45 || Math.max(bw, bh) > h * 2.9 || bw / bh < .7 || bw / bh > 2.4 || ch < .64 || ch > .93) continue
+    const mx = (l + r) / 2, my = (t + b) / 2; if (areas.some(q => mx > q[0] * W && mx < q[2] * W && my > q[1] * H && my < q[3] * H)) continue
+    let e = 0; for (let k = 0; k < 24; k++) { const an = k * Math.PI / 12; for (let z = .85; z < 1.5; z += .08) if (escuro(Math.round(mx + Math.cos(an) * (bw / 2 + 1) * z), Math.round(my + Math.sin(an) * (bh / 2 + 1) * z))) { e++; break } }
+    if (e > 20) out.push({ x: mx, y: my, a: f.length })
+  }
+  out.sort((a, b) => b.a - a.a); let melhor = null
+  for (const a of out) for (const b of out) if (a !== b && a.a > b.a * 1.4 && a.a < b.a * 12 && Math.hypot(a.x - b.x, a.y - b.y) < h * 3.4) { const d = z => Math.max(0, cx[0] * W - z.x, z.x - cx[2] * W) + Math.max(0, cx[1] * H - z.y, z.y - cx[3] * H); if (d(a) <= d(b) + h * .8 && d(a) < h * 2.6 && (!melhor || a.a > melhor[0].a)) melhor = [a, b] }
+  return melhor
+}
+/** Olha para onde o rabicho aponta em dois enquadramentos e compara com a galeria. */
+async function olhar(img, b, q, motor) {
+  const W = img.width, H = img.height, [x, y] = [b.foco[0] * W, b.foco[1] * H], lado = Math.min((q[2] - q[0]) * W, (q[3] - q[1]) * H) * .55, t = new Float32Array(2 * 150528)
+  ;[.7, 1.15].forEach((k, i) => { const l = lado * k, x0 = Math.max(q[0] * W, x - l / 2, 0) | 0, y0 = Math.max(q[1] * H, y - l * .4, 0) | 0; recorte(img, x0, y0, Math.max(x0 + 8, Math.min(q[2] * W, W, x + l / 2) | 0), Math.max(y0 + 8, Math.min(q[3] * H, H, y + l * .6) | 0), t, i * 150528) })
+  return motor.reconhecerRosto(t, 2)
+}
+/** Galeria: compara vetores com os personagens; devolve { nome: cosseno } e um vetor curto para comparar pessoas entre si. */
+export function comparar(e, galeria) {
+  const { nomes, vies, v } = galeria, sim = {}, curto = new Float32Array(128); let s = 1779033703
+  const soma = new Float32Array(512); for (let i = 0; i < e.length; i++) soma[i % 512] += e[i]; const nt = Math.hypot(...soma) || 1
+  nomes.forEach((n, k) => { let p = 0; for (let i = 0; i < 512; i++) p += soma[i] * v[k * 512 + i]; p = p / (e.length / 512) - vies[k]; if (!(sim[n] > p)) sim[n] = Math.round(p * 1e4) / 1e4 })
+  for (let i = 0; i < 512; i++) { s = Math.imul(s ^ s >>> 15, 2246822519) + i | 0; curto[i % 128] += (s & 65536 ? 1 : -1) * soma[i] / nt }
+  const nc = Math.hypot(...curto) || 1; return { sim, e: Array.from(curto, x => Math.round(x / nc * 300)) }
+}
+export const semelhanca = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += Math.min(a[i], b[i]); return s }
+
+// ─────────────────────────── página completa ───────────────────────────
+
+/** motor = { detectar(tensor,w,h)→prob, reconhecer(tensor,W)→{dados,T,C}, alfabeto } */
+/** Devolve ao balão a linha que escapou: no meio dele, ou logo abaixo de uma frase interrompida. */
+function costurar(gs) {
+  const cor = (a, b) => [0, 1, 2].reduce((s, k) => s + Math.abs(a.papel[k] - b.papel[k]), 0)
+  for (let mudou = true; mudou;) {
+    mudou = false
+    busca: for (const a of gs) for (const b of gs) {
+      if (a === b || cor(a, b) > 70 || Math.max(a.h, b.h) > Math.min(a.h, b.h) * 1.5) continue
+      const sx = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0), larg = Math.min(a.x1 - a.x0, b.x1 - b.x0), fim = a.linhas.at(-1).map(l => l.texto).join(' ').trim()
+      const dentro = b.linhas.length < 3 && b.y0 > a.y0 && b.y1 < a.y1 && sx > larg * .7 && !a.linhas.some(f => f.some(l => Math.min(l.y1, b.y1) - Math.max(l.y0, b.y0) > a.h * .45))
+      const vao = b.y0 - a.linhas.at(-1)[0].y1, segue = vao > -a.h * .4 && vao < a.h * (/-$/.test(fim) ? 1.7 : .55) && sx > larg * .5 && (/-$/.test(fim) || b.linhas.length < 2 && /[\p{L},]$/u.test(fim))
+      if (!dentro && !segue) continue
+      a.linhas = [...a.linhas, ...b.linhas].sort((p, q) => p[0].y0 - q[0].y0); for (const k of ['x0', 'y0']) a[k] = Math.min(a[k], b[k]); for (const k of ['x1', 'y1']) a[k] = Math.max(a[k], b[k])
+      gs = gs.filter(g => g !== b); mudou = true; break busca
+    }
+  }
+  return gs
+}
+export async function lerPagina(img, motor, { manga = false, aviso = () => {} } = {}) {
+  const { width: W, height: H } = img
+  aviso('Procurando balões')
+  const det = tensorDetector(img, 1280)
+  let linhas = caixasDeLinha(await motor.detectar(det.t, det.w, det.h), det.w, det.h, W, H)
+  linhas = linhas.filter(l => l.x1 - l.x0 > W * .008 && l.y1 - l.y0 > W * .006 && (l.y1 - l.y0) < (l.x1 - l.x0) * 3.2)
+  let i = 0
+  for (const l of linhas) {
+    if (++i % 4 === 0) aviso(`Lendo texto ${i}/${linhas.length}`)
+    const r = await motor.reconhecer(...Object.values(tensorLinha(img, l)))
+    Object.assign(l, decodificar(r.dados, r.T, r.C, motor.alfabeto))
+  }
+  linhas = linhas.filter(l => l.conf > .55 && /[\p{L}\d?!…]/u.test(l.texto))
+  const p = redimensionar(img, Math.min(900, W), Math.round(H * Math.min(900, W) / W)), esc = p.width / W
+  let quadros = acharQuadros(p)
+  const grupos = costurar(agruparLinhas(linhas, img, p))
+  const baloes = grupos.map(g => {
+    const caixa = [g.x0 / W, g.y0 / H, g.x1 / W, g.y1 / H], forma = formaDoBalao(g, p, esc)
+    const texto = g.linhas.map(f => f.map(l => l.texto.trim()).join(' ')).join('\n')
+    const conf = g.linhas.flat().reduce((s, l) => s + l.conf * l.texto.length, 0) / Math.max(1, g.linhas.flat().reduce((s, l) => s + l.texto.length, 0))
+    let q = -1, m = 0
+    quadros.forEach((k, j) => { const v = inter(k, caixa) / area(caixa); if (v > m) { m = v; q = j } })
+    const linhasCaixa = g.linhas.map(f => ({ caixa: [Math.min(...f.map(l => l.x0)) / W, Math.min(...f.map(l => l.y0)) / H, Math.max(...f.map(l => l.x1)) / W, Math.max(...f.map(l => l.y1)) / H], n: f.reduce((s, l) => s + l.texto.trim().length + 1, 0) }))
+    return { caixa, forma, texto, conf, linhasCaixa, dentro: m > .3, altura: g.h / H, quadro: m > .3 ? q : -1 }
+  })
+  const ordemQ = ordenar(quadros.map((c, j) => ({ c, j })), x => x.c, manga)
+  const saida = [], areas = baloes.map(b => b.forma.caixa || b.caixa)
+  for (const b of baloes) {
+    if (b.forma.sat > 24 || !(b.forma.residuos >= 4)) continue
+    const c = b.forma.caixa || b.caixa, par = bolhas(p, c, b.altura * p.height, baloes.map(z => z === b ? z.caixa : z.forma.caixa || z.caixa)); if (!par) continue
+    const [g, k] = par, n = Math.hypot(k.x - g.x, k.y - g.y) || 1; b.forma.tipo = 'nuvem'; b.forma.bolhas = true; b.forma.rabicho = [k.x / p.width, k.y / p.height]; b.forma.dir = [(k.x - g.x) / n, (k.y - g.y) / n]
+  }
+  const soltos = baloes.filter(b => b.quadro < 0)
+  // Texto fora de quadros (títulos, páginas sem moldura) vira um quadro próprio.
+  for (const b of soltos) { const c = b.caixa; ordemQ.push({ c: [Math.max(0, c[0] - .04), Math.max(0, c[1] - .03), Math.min(1, c[2] + .04), Math.min(1, c[3] + .03)], j: -2, so: b }) }
+  for (const { c, j, so } of soltos.length ? ordenar(ordemQ, x => x.c, manga) : ordemQ) {
+    const aqui = so ? [so] : ordenar(baloes.filter(b => b.quadro === j), b => b.forma.caixa || b.caixa, manga)
+    aqui.forEach(b => { const a = assinatura(p, b.forma, b.caixa, c, areas); saida.push({ ...b, quadro: c, visual: a?.v || null, foco: a?.foco || null }) })
+  }
+  if (motor.reconhecerRosto) { aviso('Reconhecendo personagens'); for (const b of saida) if (b.foco && !['legenda', 'solto', 'titulo'].includes(b.forma.tipo) && b.foco.every(z => z > 0 && z < 1)) try { b.rosto = await olhar(img, b, b.quadro, motor) } catch (e) { console.warn('rosto', e) } }
+  return { baloes: saida, quadros: ordemQ.filter(q => q.j >= 0).map(q => q.c) }
+}

@@ -1,0 +1,142 @@
+// VozHQ · Formatos: PDF, CBZ, CBR, EPUB, FB2, DOCX, TXT/MD/HTML e imagens.
+const base = new URL('../', import.meta.url).href
+export const IMG = /\.(jpe?g|png|webp|gif|bmp|avif)$/i
+export const ACEITOS = /\.(pdf|cbz|cbr|cb7|cbt|zip|rar|7z|tar|gz|tgz|bz2|xz|epub|fb2|docx|txt|md|html?|jpe?g|png|webp)$/i
+export const ext = n => (n.toLowerCase().match(/\.([a-z0-9]+)$/) || [])[1] || ''
+const natural = new Intl.Collator('pt-BR', { numeric: true, sensitivity: 'base' }).compare
+let pdfjs
+async function comPdf() { if (!pdfjs) { pdfjs = await import('../vendor/pdf.min.mjs'); pdfjs.GlobalWorkerOptions.workerSrc = base + 'vendor/pdf.worker.min.mjs' } return pdfjs }
+
+export async function abrirRar(buf) {
+  const { createExtractorFromData } = await import('../vendor/unrar/index.esm.js')
+  const wasmBinary = await (await fetch(base + 'vendor/unrar/js/unrar.wasm')).arrayBuffer()
+  const nomes = [...(await createExtractorFromData({ data: buf, wasmBinary })).getFileList().fileHeaders].filter(f => !f.flags.directory).map(f => f.name)
+  return { nomes, async ler(n) { const ex = await createExtractorFromData({ data: buf, wasmBinary }); const [f] = [...ex.extract({ files: [n] }).files]; if (!f?.extraction) throw Error('Página protegida ou corrompida'); return new Blob([f.extraction]) } }
+}
+const assinatura = async f => { const b = new Uint8Array(await f.slice(0, 8).arrayBuffer()); return b[0] === 0x50 && b[1] === 0x4b ? 'zip' : b[0] === 0x52 && b[1] === 0x61 && b[2] === 0x72 ? 'rar' : b[0] === 0x25 && b[1] === 0x50 ? 'pdf' : '' }
+
+/** Abre um arquivo e devolve { tipo:'imagem'|'texto', total, pintar(n,canvas), textoPdf?(n), paginas? } */
+export async function abrir(file) {
+  const e = ext(file.name), real = await assinatura(file)
+  if (e === 'pdf' || real === 'pdf') {
+    const lib = await comPdf(), tarefa = lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false, cMapUrl: base + 'vendor/cmaps/', cMapPacked: true, standardFontDataUrl: base + 'vendor/standard_fonts/', wasmUrl: base + 'vendor/pdfwasm/' }), pdf = await tarefa.promise
+    return {
+      tipo: 'imagem', total: pdf.numPages, interno: (await pdf.getMetadata().catch(() => null))?.info?.Title || '', fechar: () => tarefa.destroy(),
+      async pintar(n, c, alvo = 1500) { const p = await pdf.getPage(n), u = p.getViewport({ scale: 1 }), v = p.getViewport({ scale: Math.min(alvo / u.width, 2400 / u.height, 6) }); c.width = Math.round(v.width); c.height = Math.round(v.height); await p.render({ canvasContext: c.getContext('2d', { willReadFrequently: true }), canvas: c, viewport: v }).promise; p.cleanup() },
+      async texto(n) {
+        const p = await pdf.getPage(n), v = p.getViewport({ scale: 1 }), t = await p.getTextContent(), out = []
+        for (const i of t.items) { if (!i.str?.trim()) continue; const m = lib.Util.transform(v.transform, i.transform), h = Math.hypot(m[2], m[3]) || i.height; out.push({ s: i.str, x0: m[4] / v.width, x1: (m[4] + i.width) / v.width, y0: (m[5] - h * .82) / v.height, y1: (m[5] + h * .22) / v.height, h: h / v.height }) }
+        return out
+      },
+    }
+  }
+  const montar = (nomes, ler) => {
+    const im = nomes.filter(n => IMG.test(n) && !/(^|\/)(__MACOSX|\.)/.test(n)).sort(natural)
+    if (!im.length) throw Error('Nenhuma imagem dentro deste arquivo.')
+    return { tipo: 'imagem', total: im.length, pintar: async (n, c, alvo) => pintarImagem(await ler(im[n - 1]), c, alvo), fechar() {} }
+  }
+  if ((e === 'cbr' || e === 'rar') && real !== 'zip' || real === 'rar') { const r = await abrirRar(await file.arrayBuffer()); return montar(r.nomes, r.ler) }
+  if (['cbz', 'zip', 'cbr', 'rar'].includes(e)) { const z = await JSZip.loadAsync(file); const m = montar(Object.values(z.files).filter(f => !f.dir).map(f => f.name), n => z.file(n).async('blob')), ci = z.file(/(^|\/)ComicInfo\.xml$/i)[0]; if (ci) { const x = await ci.async('string'), y = x.match(/<Year>\s*(\d{4})/)?.[1], me = x.match(/<Month>\s*(\d{1,2})/)?.[1]; if (y > 1800) m.data = me >= 1 && me <= 12 ? y + '-' + me.padStart(2, '0') : y; const tg = k => x.match(new RegExp('<' + k + '>([^<]+)'))?.[1]?.trim(), sr = tg('Series'); if (sr) m.interno = sr.replace(/&amp;/g, '&') + (tg('Number') ? ' ' + tg('Number') : '') + (tg('Year') ? ' (' + (tg('Month') ? tg('Month').padStart(2, '0') + '-' : '') + tg('Year') + ')' : '') } return m }
+  if (IMG.test(file.name)) return { tipo: 'imagem', total: 1, pintar: (n, c, a) => pintarImagem(file, c, a), fechar() {} }
+  const texto = e === 'epub' ? await epub(file) : e === 'docx' ? await docx(file) : e === 'fb2' ? fb2(await ler(file)) : /^html?$/.test(e) ? html(await ler(file)) : ['txt', 'md'].includes(e) ? simples(await ler(file)) : null
+  if (!texto) throw Error('Formato ainda não suportado.')
+  const { capa, blocos } = texto, paginas = paginar(blocos)
+  if (!paginas.length) throw Error('Nenhum texto legível neste arquivo (pode ter DRM).')
+  return { tipo: 'texto', total: paginas.length, paginas, capa, fechar() {} }
+}
+async function ler(f) { const b = await f.arrayBuffer(); try { return new TextDecoder('utf-8', { fatal: true }).decode(b) } catch { return new TextDecoder('windows-1252').decode(b) } }
+export async function pintarImagem(blob, c, alvo = 1500) {
+  const b = await createImageBitmap(blob), k = Math.min(alvo / b.width, 2400 / b.height, 2)
+  c.width = Math.round(b.width * k); c.height = Math.round(b.height * k)
+  const g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(b, 0, 0, c.width, c.height); b.close()
+}
+const limpo = s => s.replace(/\s+/g, ' ').trim()
+function simples(t) {
+  t = t.replace(/\r/g, ''); const ps = /\n\s*\n/.test(t) ? t.split(/\n\s*\n/).map(p => p.replace(/\n(?=[—–-]\s)/g, '\u0001').replace(/\n/g, ' ')).flatMap(p => p.split('\u0001')) : t.split('\n')
+  return { blocos: ps.map(limpo).filter(Boolean).map(p => /^#{1,4} /.test(p) || /^(?:cap[íi]tulo|parte|pr[óo]logo|ep[íi]logo)\b.{0,60}$/i.test(p) ? { t: 'h', s: p.replace(/^#+ /, '') } : { t: 'p', s: p.replace(/[*_`]{1,3}(\S)/g, '$1').replace(/(\S)[*_`]{1,3}/g, '$1') }) }
+}
+function doDom(raiz) { const b = []; for (const n of raiz.querySelectorAll('h1,h2,h3,h4,p,li,blockquote>div,div')) { if (n.tagName.toLowerCase() === 'div' && n.querySelector('p,div,h1,h2,h3,li')) continue; const s = limpo(n.textContent); if (s) b.push({ t: /^h/i.test(n.tagName) ? 'h' : 'p', s }) } return b }
+function html(t) { const d = new DOMParser().parseFromString(t, 'text/html'); d.querySelectorAll('script,style,nav').forEach(n => n.remove()); return { blocos: doDom(d.body) } }
+function fb2(t) { const d = new DOMParser().parseFromString(t, 'text/xml'); return { blocos: [...d.querySelectorAll('body title p, body p, body subtitle')].map(n => ({ t: n.closest('title') || n.tagName === 'subtitle' ? 'h' : 'p', s: limpo(n.textContent) })).filter(b => b.s) } }
+async function docx(f) {
+  const z = await JSZip.loadAsync(f), d = new DOMParser().parseFromString(await z.file('word/document.xml').async('string'), 'text/xml'), b = []
+  for (const p of d.getElementsByTagName('w:p')) { const s = limpo([...p.getElementsByTagName('w:t')].map(t => t.textContent).join('')), st = p.getElementsByTagName('w:pStyle')[0]?.getAttribute('w:val') || ''; if (s) b.push({ t: /head|t[íi]tulo|title/i.test(st) ? 'h' : 'p', s }) }
+  return { blocos: b }
+}
+async function epub(f) {
+  const z = await JSZip.loadAsync(f), xml = async n => new DOMParser().parseFromString(await z.file(n).async('string'), 'text/xml')
+  const opfN = (await xml('META-INF/container.xml')).querySelector('rootfile').getAttribute('full-path'), opf = await xml(opfN)
+  const rel = h => decodeURIComponent(new URL(h, 'http://x/' + opfN).pathname.slice(1)), itens = new Map([...opf.querySelectorAll('manifest > item')].map(i => [i.id, i])), blocos = []
+  let capa = null
+  const c = [...itens.values()].find(i => /cover-image/.test(i.getAttribute('properties') || '')) || itens.get(opf.querySelector('meta[name=cover]')?.getAttribute('content'))
+  if (c) try { capa = await z.file(rel(c.getAttribute('href'))).async('blob') } catch {}
+  for (const r of opf.querySelectorAll('spine > itemref')) { const h = itens.get(r.getAttribute('idref'))?.getAttribute('href'); const a = h && z.file(rel(h)); if (!a) continue; const d = new DOMParser().parseFromString(await a.async('string'), 'text/html'); const b = doDom(d.body); if (b.length) { b[0].novo = true; blocos.push(...b) } }
+  return { capa, blocos }
+}
+function paginar(blocos, max = 1150) {
+  const pg = []; let at = [], n = 0; const virar = () => { if (at.length) pg.push(at); at = []; n = 0 }
+  for (const b of blocos) {
+    let s = b.s; if (n > 60 && (b.t === 'h' && n > max * .45 || b.novo)) virar()
+    while (n + s.length > max && s.length > 260) { const cabe = Math.max(180, max - n), c = Math.max(s.lastIndexOf('. ', cabe), s.lastIndexOf('! ', cabe), s.lastIndexOf('? ', cabe)); if (c < 80) break; at.push({ t: b.t, s: s.slice(0, c + 1) }); s = s.slice(c + 2); virar() }
+    if (n && n + s.length > max * 1.15) virar()
+    at.push({ t: b.t, s }); n += s.length + 40
+  }
+  virar(); return pg
+}
+
+// ───── prosa: narrador × personagens ─────
+const VERBOS = 'disse|dizia|gritou|berrou|sussurrou|respondeu|perguntou|pensou|murmurou|exclamou|retrucou|avisou|pediu|implorou|repetiu|falou|bradou|ordenou|chorou|comemorou|ameaçou|indagou|explicou|completou|continuou|concordou|insistiu|rosnou|resmungou|riu|sorriu|suspirou|começou|acrescentou|protestou|comentou|admitiu|confessou|quis saber|interrompeu'
+const TOM = { sussurrou: 'Sussurro', murmurou: 'Sussurro', gritou: 'Grito', berrou: 'Grito', bradou: 'Grito', pensou: 'Pensamento', implorou: 'Medo', chorou: 'Tristeza', suspirou: 'Cansaço', comemorou: 'Alegria', riu: 'Alegria', sorriu: 'Alegria', ameaçou: 'Ameaça', rosnou: 'Raiva', protestou: 'Raiva', ordenou: 'Determinação', exclamou: 'Entusiasmo' }
+const NOME = "(?:(?:o|a) )?((?:\\p{Lu}[\\p{L}'’-]+)(?: (?:d[aeo]s? )?\\p{Lu}[\\p{L}'’-]+){0,2}|(?:velh[oa]|menin[oa]|homem|mulher|rei|rainha|capitão|garot[oa]|mãe|pai|médic[oa]|soldado|rapaz|moça))"
+const TAG = new RegExp(`(?:^|[\\s,])(${VERBOS})(?:[ -](?:se|lhe))?\\s+${NOME}|${NOME}\\s+(${VERBOS})(?!\\p{L})`, 'u')
+/** Separa um parágrafo em narração e falas; reconhece “— Oi — disse Ana.” e “"Oi", disse Ana.” */
+export function prosa(blocos, memo = { ult: [] }) {
+  const out = [], ult = memo.ult
+  blocos.forEach((b, bloco) => {
+    const emitir = (texto, ini, quem, extra = {}) => { const l = texto.search(/\S/); if (l < 0 || !/[\p{L}\d]/u.test(texto)) return; out.push({ quem, texto: texto.trim(), bloco, ini: ini + l, fim: ini + texto.trimEnd().length, ...extra }) }
+    if (b.t === 'h') return emitir(b.s, 0, 'Narrador', { tipo: 'titulo' })
+    const teatro = b.s.match(/^(\p{Lu}[\p{L} .'-]{1,24}):\s+(?=\S)/u)
+    if (teatro && !/^(?:nota|obs|capítulo|parte|importante|atenção|exemplo|resumo|autor|data|local)/i.test(teatro[1])) return emitir(b.s.slice(teatro[0].length), teatro[0].length, titulo(teatro[1]))
+    const pedacos = []
+    if (/^\s*[—–-]\s*\p{L}?/u.test(b.s) && /^\s*[—–-]/.test(b.s)) { let i = 0, fala = true; const r = /\s[—–]\s?|^\s*[—–-]\s*/g; let m, ini = 0; while (m = r.exec(b.s)) { if (m.index > ini) { pedacos.push({ s: b.s.slice(ini, m.index), ini, fala }); fala = !fala } ini = m.index + m[0].length; i++ } pedacos.push({ s: b.s.slice(ini), ini, fala }) }
+    else if (/[“"«][^”"»]{2,}[”"»]/.test(b.s)) { const r = /[“"«]([^”"»]{2,})[”"»]/g; let m, ini = 0; while (m = r.exec(b.s)) { if (m.index > ini) pedacos.push({ s: b.s.slice(ini, m.index), ini, fala: false }); const f = /[.!?…,]$/.test(m[1]) || m[1].split(' ').length > 3; pedacos.push({ s: m[1], ini: m.index + 1, fala: f }); ini = m.index + m[0].length } if (ini < b.s.length) pedacos.push({ s: b.s.slice(ini), ini, fala: false }) }
+    else return emitir(b.s, 0, 'Narrador')
+    let quem = '', tom = ''
+    for (const p of pedacos) if (!p.fala) { const m = p.s.match(TAG); if (m) { quem = titulo(m[2] || m[3]); tom = TOM[m[1] || m[4]] || ''; break } const v = p.s.match(new RegExp(`^\\s*(${VERBOS})(?!\\p{L})`, 'u')); if (v) tom = TOM[v[1]] || '' }
+    if (!quem) quem = ult.length > 1 ? ult.at(-2) : ult.length ? 'Voz 2' : 'Voz 1' // diálogo sem marcação: alterna
+    if (ult.at(-1) !== quem) { ult.push(quem); if (ult.length > 4) ult.shift() }
+    for (const p of pedacos) emitir(p.s, p.ini, p.fala ? quem : 'Narrador', p.fala && tom ? { emocao: tom, forca: .75, emocaoFixa: true } : {})
+  })
+  return out
+}
+const titulo = s => s.trim().replace(/\p{L}+/gu, (w, i) => /^d[aeo]s?$/i.test(w) && i ? w.toLowerCase() : w[0].toUpperCase() + (w === w.toUpperCase() ? w.slice(1).toLowerCase() : w.slice(1)))
+
+/** Itens de texto do PDF → parágrafos com caixas, em ordem de leitura (entende colunas). */
+export function paragrafosPdf(itens) {
+  itens = itens.filter(i => i.x1 > i.x0); if (!itens.length) return []
+  const linhas = []
+  for (const i of [...itens].sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0)) { const l = linhas.findLast(l => Math.abs(l.y1 - i.y1) < i.h * .45 && i.x0 >= l.x1 - i.h * .4 && i.x0 - l.x1 < i.h * 1.6); if (l) { l.s += (i.x0 - l.x1 > i.h * .16 && !/\s$/.test(l.s) && !/^\s/.test(i.s) ? ' ' : '') + i.s; l.x1 = Math.max(l.x1, i.x1); l.y0 = Math.min(l.y0, i.y0) } else linhas.push({ ...i }) }
+  const cruza = linhas.filter(l => l.x0 < .46 && l.x1 > .54).length, esq = linhas.filter(l => l.x1 < .53).length, dir = linhas.filter(l => l.x0 > .47).length
+  if (cruza < linhas.length * .2 && esq > 5 && dir > 5) linhas.sort((a, b) => (a.x0 > .47) - (b.x0 > .47) || a.y0 - b.y0)
+  const ps = [], hs = linhas.map(l => l.h).sort((a, b) => a - b), hm = hs[hs.length >> 1]
+  for (const l of linhas) {
+    if (/^\s*(?:\d{1,4}|p[áa]g(?:ina)?\.? ?\d+)\s*$/i.test(l.s) && (l.y0 > .9 || l.y1 < .08)) continue
+    const p = ps.at(-1), novo = !p || l.y0 - p.y1 > l.h * .95 || l.y0 < p.y0 - .01 || Math.abs(l.h - p.h) > l.h * .22 || l.x0 - p.x0 > l.h * .9 && /[.!?…:"”]\s*$/.test(p.s) || /^\s*[—–]/.test(l.s) || l.x0 > p.x1
+    if (novo) ps.push({ s: l.s.trim(), x0: l.x0, x1: l.x1, y0: l.y0, y1: l.y1, h: l.h, grande: l.h > hm * 1.35, linhas: [[l.x0, l.y0, l.x1, l.y1, l.s.trim().length]] })
+    else { p.s = /\p{L}-$/u.test(p.s) && /^\s*\p{Ll}/u.test(l.s) ? p.s.slice(0, -1) + l.s.trim() : p.s + ' ' + l.s.trim(); p.x0 = Math.min(p.x0, l.x0); p.x1 = Math.max(p.x1, l.x1); p.y1 = l.y1; p.linhas.push([l.x0, l.y0, l.x1, l.y1, l.s.trim().length]) }
+  }
+  return ps
+}
+
+// ───── estante ─────
+/** Título, série e ano a partir do nome e das pastas. */
+export function info(caminho) {
+  const ps = caminho.split(/[\\/]/).filter(Boolean), nome = ps.pop().replace(/\.[^.]+$/, ''), arr = s => s.replace(/@\w+/g, '').replace(/[_]+/g, ' ').replace(/\s+I\s*$/, '').replace(/\s*-\s*$/, '').replace(/\s{2,}/g, ' ').trim()
+  const generico = /^(?:cap[íi]tulo|cap|ed(?:i[çc][ãa]o)?|parte|vol(?:ume)?|n[ºo°]?|#)?[\s._-]*\d+\b/i.test(nome), pastas = ps.map(arr).filter(Boolean)
+  const serie = pastas.at(-1) || arr(nome).replace(/[\s#-]*(?:vol(?:ume)?\.?|n[ºo°]|ed\.?)?\s*\d+.*$/i, '').trim() || arr(nome)
+  const slug = s => /^[a-z0-9]+(?:-[a-z0-9]+){2,}-?$/i.test(s) ? s.replace(/-+/g, ' ').replace(/ vol$/i, '').trim() : s
+  const ano = ([...pastas].reverse().concat(nome).map(s => s.match(/(?:^|\D)(19[3-9]\d|20[0-4]\d)(?!\d)/)?.[1]).find(Boolean)) || ''
+  let t = arr(nome); if (/^[a-z0-9]+(?:-[a-z0-9]+){2,}-?$/i.test(t)) t = t.replace(/-+/g, ' ').trim(); t = t[0]?.toUpperCase() + t.slice(1)
+  return { titulo: generico && pastas.length ? t + ' · ' + serie.replace(/^\(\d{4}\)\s*/, '') : t, serie: slug(serie.replace(/^\(\d{4}\)\s*/, '')), pasta: pastas.join(' / '), ano, ordem: [ps.join('/'), nome].join('/') }
+}
+export { natural }
