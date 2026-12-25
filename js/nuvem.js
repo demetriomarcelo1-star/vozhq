@@ -2,6 +2,9 @@
 import * as banco from './banco.js'
 import { el, recado } from './util.js'
 const API = 'https://www.googleapis.com/drive/v3/files', UP = 'https://www.googleapis.com/upload/drive/v3/files', ESCOPO = 'https://www.googleapis.com/auth/drive.file'
+// No app de Android, quem abre a conta é o Chrome; a resposta volta para o app (js/voltaapk.js e Main.java).
+const apk = window.VozNativa
+export const podeEntrar = !apk || (apk.casca?.() || 0) >= 3
 const ler = () => { try { return JSON.parse(localStorage.getItem('vozhq.nuvem') || '{}') } catch { return {} } }
 export let cfg = ler()
 const gravar = m => { cfg = { ...cfg, ...m }; localStorage.setItem('vozhq.nuvem', JSON.stringify(cfg)) }
@@ -13,28 +16,28 @@ const valida = () => cfg.token && cfg.ate > Date.now() + 60000
 let idPadrao = ''
 try { idPadrao = (await (await fetch(new URL('../nuvem.json', import.meta.url))).json()).clientId || '' } catch {}
 export const cliente = () => cfg.clientId || idPadrao
-const volta = () => location.origin + location.pathname.replace(/index\.html$/, '')
+const volta = () => apk ? 'https://demetriomarcelo1-star.github.io/vozhq/' : location.origin + location.pathname.replace(/index\.html$/, '')
 export const enderecoDeVolta = volta
 
 export function entrar(clientId, calado) {
   if (clientId) gravar({ clientId: clientId.trim() }); if (!/^[\w-]+\.apps\.googleusercontent\.com$/.test(cliente())) throw Error('Falta o código do Google (termina em .apps.googleusercontent.com)')
-  const estado = [...crypto.getRandomValues(new Uint8Array(12))].map(x => x.toString(16).padStart(2, '0')).join(''); sessionStorage.setItem('vozhq.estado', estado); gravar({ tentou: Date.now() })
+  const estado = (apk ? 'apk' : '') + [...crypto.getRandomValues(new Uint8Array(12))].map(x => x.toString(16).padStart(2, '0')).join(''); (apk ? localStorage : sessionStorage).setItem('vozhq.estado', estado); gravar({ tentou: Date.now() })
   location.assign('https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({ client_id: cliente(), redirect_uri: volta(), response_type: 'token', scope: ESCOPO, state: estado, include_granted_scopes: 'false', ...(calado ? { prompt: 'none', ...(cfg.conta ? { login_hint: cfg.conta } : {}) } : {}) }))
 }
 export function sair() { const t = cfg.token; gravar({ ligada: false, token: '', ate: 0, conta: '', pasta: '', pendente: false }); if (t) fetch('https://oauth2.googleapis.com/revoke?token=' + encodeURIComponent(t), { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }).catch(() => {}) }
 /** Lê a resposta do Google que volta no endereço da página. */
-export function receber() {
-  if (!/[#&](access_token|error)=/.test(location.hash)) return false
-  const p = new URLSearchParams(location.hash.slice(1)), certo = p.get('state') && p.get('state') === sessionStorage.getItem('vozhq.estado'); sessionStorage.removeItem('vozhq.estado'); history.replaceState(null, '', volta()); if (!certo) return false
+export function receber(hash = location.hash) {
+  if (!/[#&](access_token|error)=/.test(hash)) return false; const cofre = apk ? localStorage : sessionStorage
+  const p = new URLSearchParams(hash.slice(1)), certo = p.get('state') && p.get('state') === cofre.getItem('vozhq.estado'); if (certo || !apk) cofre.removeItem('vozhq.estado'); if (!apk) history.replaceState(null, '', volta()); if (!certo) return false
   if (p.get('error')) { gravar({ token: '', ate: 0, negado: true }); if (p.get('error') !== 'interaction_required' && p.get('error') !== 'login_required') recado('O Google não liberou o acesso', 6000); return false }
   if (!(p.get('scope') || '').includes('drive.file')) { recado('Marque a permissão do Google Drive para ligar a nuvem', 7000); return false }
   const nova = !cfg.ligada; gravar({ ligada: true, negado: false, token: p.get('access_token'), ate: Date.now() + (+p.get('expires_in') || 3600) * 1000, ...(modo() === 'aparelho' ? { modo: 'ambos' } : {}) }); return nova ? 'nova' : 'ok'
 }
 /** A autorização do Google dura uma hora; ao abrir o app, renova sem perguntar. */
-export function renovar() { if (cfg.ligada && !valida() && navigator.onLine && cliente() && Date.now() - (cfg.tentou || 0) > 90000 && !location.hash) { entrar('', true); return true } return false }
+export function renovar() { if (!apk && cfg.ligada && !valida() && navigator.onLine && cliente() && Date.now() - (cfg.tentou || 0) > 90000 && !location.hash) { entrar('', true); return true } return false }
 const vencendo = () => (cfg.ate || 0) < Date.now() + 300000
 /** Envios longos passam da hora de autorização: renova sem perguntar e o envio continua do ponto em que estava. */
-function renovarNoMeio() { if (!cfg.pendente || cfg.negado || !vencendo() || !navigator.onLine || Date.now() - (cfg.tentou || 0) < 90000) return false; entrar('', true); return true }
+function renovarNoMeio() { if (apk || !cfg.pendente || cfg.negado || !vencendo() || !navigator.onLine || Date.now() - (cfg.tentou || 0) < 90000) return false; entrar('', true); return true }
 /** Chamada de tempos em tempos: retoma o envio que parou por falta de internet ou de autorização. */
 export function retomar(h) { if (!cfg.ligada || !cfg.pendente || modo() === 'aparelho' || ocupada) return; if (h.livre() && renovarNoMeio()) return; if (pronta()) sincronizar(h) }
 export const pronta = () => ligada() && valida() && navigator.onLine

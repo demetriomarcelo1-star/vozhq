@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>VozHQ Dublagem</title>
+<script src="./js/voltaapk.js"></script>
 <meta name="description" content="Leitor de quadrinhos e livros com dublagem neural em português do Brasil.">
 <meta name="theme-color" content="#101214">
 <link rel="manifest" href="./manifest.webmanifest">
@@ -50,10 +51,11 @@
   </div></header>
   <main class="banca">
     <div class="cabeca"><h1>Minha estante</h1><button class="linha verde" data-abrir="ajuda">Guia de ajuda</button><span class="espaco"></span></div>
+    <div id="chamada" hidden><div><b>Esta estante é sua?</b><span>Confirme com a sua conta do Google, e ela vem inteira.</span></div><button class="cheio" id="trazerEstante">Sou eu: trazer minha estante</button></div>
     <div class="enviar"><button class="cheio" id="enviarArquivos"><svg><use href="#i-mais"/></svg><span><b>Enviar arquivos</b><small>Quantos quiser de uma vez</small></span></button><button class="cheio" id="enviarPasta"><svg><use href="#i-mais"/></svg><span><b>Enviar pasta</b><small>Com todas as subpastas</small></span></button><button class="linha" id="adicionar">Outras formas</button></div>
     <div class="menu">
       <div class="abas" role="group" aria-label="Seções"><button data-ver="tudo" aria-pressed="true">Biblioteca</button><button data-ver="lendo" aria-pressed="false">Histórico</button></div>
-      <button class="linha" data-abrir="vozes">Vozes</button><button class="linha" data-abrir="personagens">Personagens</button><button class="linha" data-abrir="dicionario">Dicionário</button><button class="linha" data-abrir="nuvem">Nuvem</button><button class="linha soCel" data-abrir="compartilhar">Compartilhar</button><button class="linha" id="pastaNuvem" hidden><svg aria-hidden="true"><use href="#i-cadeado"/></svg>Minha pasta no Drive</button>
+      <button class="linha" data-abrir="vozes">Vozes</button><button class="linha" data-abrir="personagens">Personagens</button><button class="linha" data-abrir="dicionario">Dicionário</button><button class="linha" data-abrir="nuvem">Nuvem</button><button class="linha" id="bAparelhos" data-abrir="aparelhos" hidden>Meus aparelhos</button><button class="linha soCel" data-abrir="compartilhar">Compartilhar</button><button class="linha" id="pastaNuvem" hidden><svg aria-hidden="true"><use href="#i-cadeado"/></svg>Minha pasta no Drive</button>
       <span class="espaco"></span><input type="search" id="busca" placeholder="Pesquisar títulos" aria-label="Pesquisar títulos">
     </div>
     <div id="estantes" class="estantes" role="group" aria-label="Estantes"></div>
