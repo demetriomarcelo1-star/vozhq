@@ -154,7 +154,7 @@ function acharLugar(o, d) {
   for (const x of d.paginas) { const k = letras(x); if (c + k > alvo) break; c += k; p++ } o.pagina = Math.min(p, d.total); o.fala = 0
 }
 export async function abrir(o, arquivo, sair) {
-  aoSair = sair; obra = o; document.body.classList.add('lendo'); leitor.hidden = false; $('estante').hidden = true
+  aoSair = sair; obra = o; ditas = []; ditaF = null; document.body.classList.add('lendo'); leitor.hidden = false; $('estante').hidden = true
   $('obraTitulo').textContent = o.titulo; situar('Abrindo'); esperar('Abrindo a obra'); falas = []; desenharRoteiro(); $('legenda').hidden = true; leitor.classList.remove('limpo')
   A.ligar(); A.aquecer().catch(e => console.warn('voz', e)); prepararTexto()
   try {
@@ -234,7 +234,15 @@ function mostrar(j, mover = true) {
 const poe = (m, b) => Object.assign(m.style, { left: b[0] * 100 + '%', top: b[1] * 100 + '%', width: (b[2] - b[0]) * 100 + '%', height: (b[3] - b[1]) * 100 + '%' })
 const linhasDe = f => f.linhas?.length ? f.linhas : f.texto0 ? [{ caixa: f.texto0, n: 1 }] : []
 function rolarProsa(s) { const p = $('prosa'), y = s.offsetTop - p.clientHeight * .3; if (y < p.scrollTop - 10 || s.offsetTop + s.offsetHeight > p.scrollTop + p.clientHeight * .58) p.scrollTo({ top: y, behavior: 'smooth' }) }
+// últimas palavras ditas, para o botão "Falou errado"
+let ditas = [], numDitas = 0, ditaF = null, ditaK = -1
+function anotarDita(f, k) { if (f !== ditaF || k < ditaK) { ditaF = f; ditaK = -1 } const ws = f.texto.split(/\s+/).filter(Boolean); while (ditaK < k) { const w = ws[++ditaK]; if (w) { ditas.push(w); numDitas++ } } if (ditas.length > 14) ditas = ditas.slice(-14) }
+export function falouErrado() {
+  if (!ditas.length || !ditaF) return recado('Toque aqui logo depois de ouvir a palavra errada')
+  DC.marcar({ ps: [...ditas], num: numDitas, obra: obra.titulo, pag: n, voz: garantirPapel(obra, ditaF).voz, leitura: leituraDe(obra) }); recado(`Marcado: “…${ditas.slice(-4).join(' ')}”. Está no Dicionário, para corrigir depois.`, 4500)
+}
 function palavra(f, k) {
+  anotarDita(f, k)
   const ss = $('textoFala').children; for (const s of $('textoFala').querySelectorAll('.agora')) s.className = 'foi'; const s = ss[k]; if (s) { s.className = 'agora'; const t = $('textoFala'); if (s.offsetTop - t.offsetTop > t.scrollTop + t.clientHeight - 34) t.scrollTop = s.offsetTop - t.offsetTop - 30 }
   const ws = f.texto.split(/\s+/).filter(Boolean)
   if (doc.tipo === 'texto') { const a = $('prosa').querySelector('.on'); if (a) { a.replaceChildren(ws.slice(0, k).join(' ') + (k ? ' ' : ''), el('mark', {}, ws[k]), (k < ws.length - 1 ? ' ' : '') + ws.slice(k + 1).join(' ')); rolarProsa(a.querySelector('mark')) } return }
@@ -407,7 +415,7 @@ $('tocar').onclick = alternar; $('falaAnt').onclick = () => pular(-1); $('falaPr
 $('pagAnt').onclick = () => irPagina(n - 1, 0, tocando); $('pagProx').onclick = () => irPagina(n + 1, 0, tocando)
 $('voltar').onclick = () => history.state?.lendo ? history.back() : sairLeitor()
 $('pagina').oninput = e => $('numPagina').textContent = e.target.value + ' de ' + doc.total; $('pagina').onchange = e => irPagina(+e.target.value, 0, tocando)
-$('bElenco').onclick = abrirElenco; $('nomeFala').onclick = $('emoFala').onclick = () => editar(i); $('rosto').onclick = () => { if (falas[i]) { if (tocando) parar(); estudio(falas[i].quem) } }
+$('falouErrado').onclick = falouErrado; $('bElenco').onclick = abrirElenco; $('nomeFala').onclick = $('emoFala').onclick = () => editar(i); $('rosto').onclick = () => { if (falas[i]) { if (tocando) parar(); estudio(falas[i].quem) } }
 function abrirRoteiro(s) { $('roteiro').hidden = !s; leitor.classList.toggle('comroteiro', s); $('bRoteiro').setAttribute('aria-pressed', s); setTimeout(() => falas[i] && doc?.tipo !== 'texto' ? seguir(falas[i]) : null, 320) }
 $('bRoteiro').onclick = () => abrirRoteiro($('roteiro').hidden); $('fecharRoteiro').onclick = () => abrirRoteiro(false)
 $('refazer').onclick = async () => { parar(); const p = n; await banco.apagar('roteiros', obra.id + ':' + p); irPagina(p) }

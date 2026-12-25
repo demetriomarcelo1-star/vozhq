@@ -58,3 +58,16 @@ export const aprendidas = () => Object.entries(ler()).filter(([k, v]) => v.f && 
 export const duvidas = () => Object.entries(ler()).filter(([k, v]) => v.d && !meus.has(k) && !v.ok).map(([k, v]) => ({ ...v, k })).sort((a, b) => b.n - a.n)
 /** "Está certo assim": a voz já fala bem, não pergunta mais. */
 export function aprovar(k) { const m = ler(); if (m[k]) { m[k].ok = 1; m[k].em = Date.now(); gravar() } }
+
+// ───────── "Falou errado": o que você marcou ouvindo ─────────
+const KM = 'vozhq.erradas'; let mk = null
+const lerM = () => { if (mk) return mk; try { mk = JSON.parse(localStorage.getItem(KM) || '{}') } catch { mk = {} } return mk }
+const gravarM = () => { const ks = Object.keys(mk); if (ks.length > 300) for (const k of ks.sort((a, b) => mk[a].em - mk[b].em).slice(0, ks.length - 300)) delete mk[k]; try { localStorage.setItem(KM, JSON.stringify(mk)) } catch (e) { console.warn('marcas', e) } }
+export const marcas = () => lerM()
+export function receberMarcas(x) { if (!x) return; const m = lerM(); for (const [k, v] of Object.entries(x)) if (Array.isArray(v?.ps) && (!m[k] || (v.em || 0) > (m[k].em || 0))) m[k] = v; gravarM() }
+/** ps: últimas palavras ditas; o erro está perto do fim delas. */
+export function marcar(d) { const m = lerM(), em = Date.now(), v = Object.entries(m).find(([, x]) => !x.ok && em - x.em < 2500); const novas = v && v[1].obra === d.obra ? d.num - v[1].num : -1
+  if (novas >= 0) Object.assign(v[1], { ps: [...v[1].ps, ...(novas ? d.ps.slice(-novas) : [])], num: d.num, em }); else m[em.toString(36)] = { ...d, em }; gravarM() } // dois toques seguidos: uma marca só, com os dois trechos
+export const erradas = () => Object.entries(lerM()).filter(([, v]) => !v.ok).map(([k, v]) => ({ ...v, k })).sort((a, b) => b.em - a.em)
+/** Resolvida: fica anotada para não voltar da nuvem. */
+export function resolver(k, certa = '') { const m = lerM(); if (m[k]) { Object.assign(m[k], { ok: 1, certa, em: Date.now() }); gravarM() } }
