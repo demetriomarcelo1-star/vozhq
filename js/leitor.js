@@ -270,7 +270,8 @@ const sistema = f => { const p = garantirPapel(obra, f); return p.voz.startsWith
 function gravarAntes(f, pr = 2) { if (sistema(f)) return; const p = prepara(f); if (p.partes.length) p.gravar(0, pr).catch(() => {}) }
 function adiantar(j, q = 3) { falas.slice(j, j + q).forEach((f, k) => gravarAntes(f, 2 + k)); if (j + q > falas.length && prox?.p === n + 1) for (const f of prox.falas.slice(0, j + q - falas.length)) gravarAntes(f, 5) }
 function marcarTocar(t) { tocando = t; $('tocar').querySelector('use').setAttribute('href', t ? '#i-pausa' : '#i-play'); $('tocar').setAttribute('aria-label', t ? 'Pausar' : 'Dublar'); if (!t) { $('tocar').classList.remove('pensa'); leitor.classList.remove('limpo'); leitor.style.setProperty('--nivel', 0) } else ocultarDepois() }
-export function parar() { vez++; A.parar(); speechSynthesis?.cancel?.(); marcarTocar(false); A.tocarTrilha(null) }
+// No WebView do Android não existe speechSynthesis: sempre por window, senão pausar, parar e sair quebram.
+export function parar() { vez++; A.parar(); window.speechSynthesis?.cancel(); marcarTocar(false); A.tocarTrilha(null) }
 const dormir = ms => new Promise(r => setTimeout(r, ms))
 let falhas = 0, reserva = false
 export async function rodar() {
@@ -312,7 +313,7 @@ function acordar() { if (leitor.classList.contains('limpo')) { leitor.classList.
 export const alternar = () => tocando ? parar() : rodar()
 export function pular(d) {
   const t = tocando; if (i + d < 0) return n > 1 && irPagina(n - 1, -1, t); if (i + d >= falas.length) return n < doc.total && irPagina(n + 1, 0, t)
-  vez++; A.parar(); speechSynthesis?.cancel?.(); mostrar(i + d); if (t) rodar(); else { A.esfriar(); adiantar(i, 1) }
+  vez++; A.parar(); window.speechSynthesis?.cancel(); mostrar(i + d); if (t) rodar(); else { A.esfriar(); adiantar(i, 1) }
 }
 function tocarDe(j) { vez++; A.parar(); i = j; mostrar(j); rodar() }
 
