@@ -1,7 +1,8 @@
 // VozHQ · Fonte única da versão, das novidades e da ajuda.
 // O guia e o Bitoca leem daqui: ao lançar uma versão, mude VERSAO, some um item em NOVIDADES e marque os tópicos novos com "desde".
-export const VERSAO = '3.2.5'
+export const VERSAO = '3.2.6'
 export const NOVIDADES = [
+  { v: '3.2.6', t: 'Pronúncia à mão', data: '25/12/2026', itens: ['Botão “Corrigir pronúncia” na janela de corrigir a fala', '“O que e aquilo” e “so que” passam a ser lidos como “O que é aquilo” e “só que”', 'O Coisa e outros gigantes não levam mais a fala de quem está com medo deles'] },
   { v: '3.2.5', t: 'Cadeado', data: '25/12/2026', itens: ['Senha simples para abrir a pasta do Drive e para tirar revistas da estante', 'Olho para ver o que se digita e “Esqueci a senha”', 'A mesma senha vale em todos os aparelhos ligados à nuvem'] },
   { v: '3.2.4', t: 'Voltar ao topo', data: '25/12/2026', itens: ['Ao rolar a estante, aparece o botão “Voltar ao topo”, em qualquer altura da página'] },
   { v: '3.2.3', t: 'Atalho para o Drive', data: '25/12/2026', itens: ['Botão “Minha pasta no Drive” na estante: abre direto a pasta das suas revistas na nuvem'] },
@@ -34,7 +35,7 @@ export const GUIA = [
   { id: 'textoerrado', cat: 'Dublagem', t: 'Corrigir o texto de um balão', passos: ['Abra Roteiro.', 'Toque no lápis da fala, corrija e salve.'], p: 'A grafia corrigida passa a valer no resto da obra. “Reler página” refaz a leitura do zero.', k: 'escrito ocr letra palavra errada faltou balão' },
   { id: 'emocao', cat: 'Dublagem', t: 'Mudar a emoção de uma fala', p: 'Toque na emoção ao lado do nome, escolha outra e ajuste a intensidade. Em Ajustes, “Interpretação” controla o quanto as vozes atuam na história toda.', k: 'grito raiva triste sussurro tom dramático atuar exagerado' },
   { id: 'ritmo', cat: 'Dublagem', t: 'Mudar a velocidade', p: 'Toque em 1× nos controles, ou use Ritmo em Ajustes.', k: 'rápido devagar lento acelerar pausado', acao: 'ajustes' },
-  { id: 'pronuncia', cat: 'Dublagem', t: 'Ensinar a pronúncia de um nome', passos: ['Abra Dicionário.', 'Escreva o nome e como se fala. Exemplo: Blake, “Bleique”.', 'Toque em Ouvir e depois em Ensinar.'], p: 'Você também pode me dizer: Blake se fala Bleique.', k: 'fala errado sotaque inglês dicionário fonético', acao: 'dicionario' },
+  { id: 'pronuncia', cat: 'Dublagem', t: 'Ensinar a pronúncia de um nome', passos: ['Lendo: abra Roteiro, toque no lápis da fala e em “Corrigir pronúncia”.', 'Na estante: abra Dicionário.', 'Escreva o nome e como se fala. Exemplo: Blake, “Bleique”.', 'Toque em Ouvir e depois em Ensinar.'], p: 'Você também pode me dizer: Blake se fala Bleique.', k: 'corrigir corrijo arrumar mudar pronúncia pronunciar palavra nome fala errado sotaque inglês dicionário fonético', acao: 'dicionario' },
   { id: 'trilha', cat: 'Dublagem', t: 'Ligar a trilha de cinema', p: 'Em Ajustes, suba “Trilha de cinema”. A música acompanha o clima da cena e abaixa quando alguém fala.', k: 'música som fundo ambiente', acao: 'ajustes' },
   { id: 'salvaraudio', cat: 'Dublagem', t: 'Salvar o áudio de uma página', p: 'Abra Roteiro e toque em “Salvar áudio da página”. Sai um arquivo WAV.', k: 'exportar gravar mp3 wav baixar' },
   { id: 'camera', cat: 'Leitura', t: 'Quadro a quadro ou página inteira', p: 'O primeiro botão dos controles alterna os dois modos. Use dois dedos, ou Ctrl e a roda do mouse, para aproximar. Toque duplo recentraliza.', k: 'zoom ampliar câmera tela' },

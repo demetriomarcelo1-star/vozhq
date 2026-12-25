@@ -123,7 +123,7 @@ export function citados(t) {
   return out
 }
 // Quem se espanta com o gigante não é o gigante.
-const ESPANTO = /(?<!\p{L})(?:ele est[áa] viv|(?:n[ãa]o [ée]|isso [ée]) humano|marciano|monstro|criatura|aberra[çc][ãa]o|socorro|que [ée] isso na minha frente|fujam|essa coisa|aquela coisa|corram)/iu
+const ESPANTO = /(?<!\p{L})(?:ele est[áa] viv|(?:n[ãa]o [ée]|isso [ée]) humano|marciano|monstro|criatura|aberra[çc][ãa]o|socorro|que [ée] isso na minha frente|fujam|parad[oa],? (?:ou|sen[ãa]o)|ou eu atiro|voc[êe] viu aquilo|ele (?:arrancou|levantou|quebrou|destruiu)|essa coisa|aquela coisa|corram)/iu
 const brutal = n => /monstro|rocha|titan|abismo/.test(dublador(reconhecer(n)?.voz)?.efeito || '')
 /** Cruza o que a arte mostra com quem já foi citado: devolve { nome, p }. */
 function olharRosto(f, cita, alheios) {
@@ -256,8 +256,8 @@ export function atribuir(falas, memoria, extras = [], titulo = '') {
   for (const f of falas) if (!f.narra && !f.travado && f.visual) {
     const banidos = new Set(f.chama || []); for (const g of falas) if (g !== f && g.quem && !g.narra && String(g.quadro) === String(f.quadro) && longe(f, g)) banidos.add(g.quem)
     const sx = f.rosto?.vazio < .35 && Math.abs(f.rosto.mulher - .5) > .4 ? f.rosto.mulher > .5 ? 'f' : 'm' : '', combina = n => { const c = reconhecer(n), q = c ? dublador(c.voz).genero : perfilDe(memoria, n)?.certo && perfilDe(memoria, n).genero; return !sx || !q || q === sx }
-    let m = null, s = 0
-    for (const r of memoria.rostos) { if (banidos.has(r.nome) || !combina(r.nome)) continue; const x = parecidos(r, f) + Math.min(.05, r.n * .008); if (x > s) { s = x; m = r } }
+    let m = null, s = 0; const pavor = ESPANTO.test(f.texto)
+    for (const r of memoria.rostos) { if (banidos.has(r.nome) || pavor && brutal(r.nome) || !combina(r.nome)) continue; const x = parecidos(r, f) + Math.min(.05, r.n * .008); if (x > s) { s = x; m = r } }
     f.sim = s
     if (!f.quem && m && s > (f.rosto?.e ? .52 : .66)) { f.quem = m.nome; f.certeza = Math.min(.7, s - .05) }
   }

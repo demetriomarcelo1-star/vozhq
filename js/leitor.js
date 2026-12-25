@@ -8,7 +8,7 @@ import * as A from './audio.js'
 import * as IA from './ia.js'
 import { abrir as abrirArquivo, prosa, paragrafosPdf } from './arquivos.js'
 
-const VERSAO_ROTEIRO = 3
+const VERSAO_ROTEIRO = 4
 let obra = null, doc = null, falas = [], quadros = [], n = 1, i = 0, tocando = false, vez = 0, aoSair = () => {}
 export const atual = () => obra
 const arte = $('arte'), folha = $('folha'), palco = $('palco'), leitor = $('leitor')
@@ -293,6 +293,15 @@ async function exportar() {
 }
 
 // ───────── edição ─────────
+/** Ensina como se fala uma palavra desta fala; vale para todas as revistas. */
+function pronuncia(texto, f, voltar) {
+  const ws = [...new Set(texto.match(/[\p{L}\d][\p{L}\d'’-]+/gu) || [])], raro = w => !T.conhecida(w), esc = el('input', { type: 'text', id: 'prEsc' }), fal = el('input', { type: 'text', id: 'prFal', placeholder: 'Escreva como você fala', autocomplete: 'off' })
+  const minhas = () => minhasPronuncias(), acha = w => minhas().find(p => p[0].toLowerCase() === w.toLowerCase())?.[1] || '', fx = el('div', { class: 'fichas' })
+  const pega = w => { esc.value = w; fal.value = acha(w); des() }, des = () => fx.replaceChildren(...ws.map(w => el('button', { 'aria-pressed': String(w === esc.value), onclick: () => { pega(w); fal.focus() } }, w))); pega(ws.find(raro) || ws[0] || '')
+  const ouvir = () => { const w = fal.value.trim() || esc.value.trim(); if (!w) return; const tmp = { ...obra, elenco: { ...obra.elenco } }, x = { ...f, texto: w, emocao: 'Natural', forca: .5 }; A.ligar(); A.dublar(A.preparar(x, garantirPapel(tmp, x), op), x).catch(e => recado(e.message)) }
+  const ensinar = () => { const a = esc.value.trim(), b = fal.value.trim(); if (!a || !b) return recado('Escolha a palavra e escreva como se fala'); localStorage.setItem('vozhq.pron', JSON.stringify([[a, b], ...minhas().filter(p => p[0].toLowerCase() !== a.toLowerCase())])); recarregarPronuncias(); voltar(); recado(`Aprendi: ${a} se fala “${b}”`) }
+  janela('Corrigir a pronúncia', el('p', {}, 'Toque na palavra que saiu errada e escreva como ela se fala. Exemplo: Blake, “Bleique”.'), fx, el('label', { htmlFor: 'prEsc' }, 'Palavra'), esc, el('label', { htmlFor: 'prFal' }, 'Como se fala'), fal, el('p', { class: 'fraco' }, 'Vale para todas as revistas. A legenda continua com a grafia certa.'), el('div', { class: 'pe' }, el('button', { class: 'cheio', onclick: ensinar }, 'Ensinar'), el('button', { class: 'linha', onclick: ouvir }, 'Ouvir'), el('button', { class: 'linha', onclick: voltar }, 'Voltar')))
+}
 export function editar(j, nova = false) {
   const f = falas[j]; if (!f) return; const eraTocando = tocando; if (tocando) parar(); mostrar(j)
   let quem = f.quem, emo = f.emocao, forca = f.forca ?? .6
@@ -306,7 +315,7 @@ export function editar(j, nova = false) {
   const colher = () => ({ ...f, quem, texto: txt.value.replace(/\s+/g, ' ').trim(), emocao: emo, forca, emocaoFixa: true })
   janela(nova ? 'Nova fala' : 'Quem fala, e como?', el('h3', {}, 'Personagem'), fx, el('div', { style: 'margin-top:10px' }, outro, dl), f.quem !== 'Narrador' ? el('label', { class: 'chave' }, `Trocar “${f.quem}” na obra inteira`, todas) : null,
     el('h3', {}, 'Emoção'), ex, el('div', { class: 'regua' }, el('span', {}, 'Intensidade'), fr), el('label', { htmlFor: 'edTexto' }, 'Texto'), txt,
-    el('div', { class: 'pe' }, el('button', { class: 'cheio', onclick: salvarE }, 'Salvar'), el('button', { class: 'linha', onclick: async () => { const x = colher(); const tmp = { ...obra, elenco: { ...obra.elenco } }; A.ligar(); await A.dublar(A.preparar(x, garantirPapel(tmp, x), op), x).catch(e => recado(e.message)) } }, 'Ouvir'), el('button', { class: 'linha', onclick: async () => { falas.splice(j, 1); await salvarRoteiro(); fechar(); desenharRoteiro(); if (falas.length) mostrar(Math.min(j, falas.length - 1)); else $('legenda').hidden = true } }, 'Excluir')),
+    el('div', { class: 'pe' }, el('button', { class: 'cheio', onclick: salvarE }, 'Salvar'), el('button', { class: 'linha', onclick: async () => { const x = colher(); const tmp = { ...obra, elenco: { ...obra.elenco } }; A.ligar(); await A.dublar(A.preparar(x, garantirPapel(tmp, x), op), x).catch(e => recado(e.message)) } }, 'Ouvir'), el('button', { class: 'linha', onclick: () => { const antes = [...$('conteudo').childNodes]; pronuncia(txt.value, colher(), () => $('conteudo').replaceChildren(...antes)) } }, 'Corrigir pronúncia'), el('button', { class: 'linha', onclick: async () => { falas.splice(j, 1); await salvarRoteiro(); fechar(); desenharRoteiro(); if (falas.length) mostrar(Math.min(j, falas.length - 1)); else $('legenda').hidden = true } }, 'Excluir')),
     el('p', { class: 'fraco' }, 'O leitor aprende com você: guarda as cores do figurino e a grafia corrigida para acertar nas próximas páginas.'))
   async function salvarE() {
     const x = colher(); if (!x.texto) return recado('Escreva o texto da fala'); const de = f.quem
