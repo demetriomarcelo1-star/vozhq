@@ -2,7 +2,8 @@
 import * as P from './partilha.js'
 import { ESTANTES, estanteDe, classificar } from './estantes.js'
 import { $, el, icone, recado, janela, fechar, op, guardarOp, baixar, pct, corDe } from './util.js'
-import { DUBLADORES, carregarMundo } from './elenco.js'
+import { DUBLADORES, carregarMundo, tomDe } from './elenco.js'
+import { comJeito } from './diretor.js'
 import * as banco from './banco.js'
 import * as L from './leitor.js'
 import * as A from './audio.js'
@@ -10,6 +11,8 @@ import * as IA from './ia.js'
 import * as B from './bitoca.js'
 import * as N from './nuvem.js'
 import * as MD from './meudrive.js'
+import * as DI from './direto.js'
+import { personagens as listaPers } from './personagens.js'
 import { expandir, assinar, iguais } from './acervo.js'
 import { VERSAO, NOVIDADES, GUIA, normal } from './guia.js'
 import { abrir as abrirArquivo, ACEITOS, IMG as EH_IMG, ext, info, natural, nomeBr } from './arquivos.js'
@@ -138,7 +141,7 @@ function opcoes(o) {
         if (fs.value.trim() !== C.fase(o)) { const g = C.grupoDe(o, obras)?.obras || [o]; for (const x of g) { x.fase = fs.value.trim(); x.mexida = Date.now(); if (x !== o) await L.salvarObra(x) } } if (s.value.trim() !== (o.serie || '')) o.serieFixa = true
         Object.assign(o, { titulo: t.value.trim() || o.titulo, serie: s.value.trim(), manga: mg.checked, mexida: Date.now() }); if (es.value !== estanteDe(o)) o.estante = es.value; if (mudou) await banco.apagarFaixa('roteiros', o.id + ':'); await L.salvarObra(o); fechar(); desenhar() } }, 'Salvar'),
       el('button', { class: 'linha', onclick: async () => { o.lido = !o.lido; o.visto ||= Date.now(); await L.salvarObra(o); fechar(); desenhar() } }, o.lido ? 'Marcar como não lida' : 'Marcar como lida'),
-      o.demo ? null : el('button', { class: 'linha', onclick: () => P.enviarCopia(o, arquivoDe) }, 'Enviar uma cópia'),
+      o.demo ? null : el('button', { class: 'linha', onclick: () => P.enviarCopia(o, arquivoDe, () => opcoes(o)) }, 'Enviar uma cópia'),
       o.demo ? null : el('button', { class: 'linha', onclick: () => janela('Tirar da estante?', el('p', {}, `“${o.titulo}” sai deste aparelho, com o roteiro e o elenco dela.${o.caminho ? ' O arquivo na pasta do PC não é apagado.' : ''}`), el('div', { class: 'pe' }, el('button', { class: 'cheio', onclick: () => CD.pedir(`Digite a senha para tirar “${o.titulo}” da estante.`, async () => { await remover(o); fechar(); desenhar(); recado('Tirada da estante') }) }, 'Tirar da estante'), el('button', { class: 'linha', onclick: () => opcoes(o) }, 'Voltar'))) }, 'Tirar da estante')))
 }
 async function remover(o) { obras = obras.filter(x => x !== o); if (o.caminho) { const f = new Set(await banco.ler('geral', 'fora') || []); f.add(o.caminho); await banco.salvar('geral', 'fora', [...f]) } for (const l of ['obras', 'arquivos', 'capas']) await banco.apagar(l, o.id); await banco.apagarFaixa('roteiros', o.id + ':'); if (N.ligada()) { await banco.salvar('geral', 'foraNuvem', { ...await banco.ler('geral', 'foraNuvem'), [o.id]: Date.now() }); nuvemLogo() } }
@@ -214,7 +217,8 @@ function adicionar() {
     pastaOk || window.VozNativa?.pasta ? el('button', { onclick: () => window.VozNativa?.pasta ? window.VozNativa.pasta() : $('escolherPasta').click() }, el('b', {}, 'Pasta inteira'), el('span', {}, 'Com todas as subpastas')) : null,
     nativoPc ? el('button', { onclick: escolherPastaPc }, el('b', {}, 'Ligar uma pasta do PC'), el('span', {}, 'Acompanha a pasta, sem copiar nada')) : null,
     window.VozNativa ? null : el('button', { id: 'doDrive', onclick: () => meuDrive() }, el('b', {}, 'Buscar no meu Drive'), el('span', {}, 'Livros, documentos, revistas e pastas que já estão lá')),
-    window.VozNativa ? null : el('button', { onclick: nuvem }, el('b', {}, 'Nuvem'), el('span', {}, N.ligada() ? 'Ligada ao seu Google Drive' : 'Sua estante em qualquer aparelho'))),
+    window.VozNativa ? null : el('button', { onclick: nuvem }, el('b', {}, 'Nuvem'), el('span', {}, N.ligada() ? 'Ligada ao seu Google Drive' : 'Sua estante em qualquer aparelho')),
+    el('button', { id: 'receberDireto', onclick: () => DI.digitar(importar) }, el('b', {}, 'Receber de outro aparelho'), el('span', {}, 'Com o código que aparece no aparelho que envia'))),
     el('p', { class: 'fraco', style: 'margin-top:20px' }, 'Leituras: PDF, CBZ, CBR, CB7, CBT, EPUB, FB2, DOCX, TXT e imagens. Pacotes: ZIP, RAR, 7Z, TAR, GZ, BZ2 e XZ, com revistas, livros ou pastas dentro.'), el('p', { class: 'fraco' }, 'Repetidas são reconhecidas pelo conteúdo e ficam de fora, mesmo com outro nome ou formato.'), el('button', { class: 'linha', onclick: varrerRepetidas }, 'Procurar repetidas na estante'))
 }
 
@@ -296,7 +300,7 @@ function dicionario() {
   const lista = el('div'), des = () => lista.replaceChildren(...ps.map(([a, b]) => el('div', { class: 'dic', style: 'grid-template-columns:1fr 1fr 48px 48px' }, el('b', {}, a), el('span', {}, b), el('button', { class: 'ic', 'aria-label': 'Ouvir ' + a, onclick: () => ouvir(b) }, icone('play')), el('button', { class: 'ic', 'aria-label': 'Apagar ' + a, onclick: () => { ps = ps.filter(p => p[0] !== a); grava(); des() } }, icone('x'))))); des()
   janela('Pronúncia', el('p', {}, 'Ensine como se fala um nome. Exemplo: Blake se fala “Bleique”.'), el('div', { class: 'dic', style: 'border:0' }, esc, fal, el('button', { class: 'linha', onclick: () => ouvir(fal.value.trim() || esc.value.trim()) }, 'Ouvir'), el('button', { class: 'cheio', onclick: () => { const a = esc.value.trim(), b = fal.value.trim(); if (!a || !b) return recado('Preencha os dois campos'); ps = [[a, b], ...ps.filter(p => p[0].toLowerCase() !== a.toLowerCase())]; grava(); des(); esc.value = fal.value = '' } }, 'Ensinar')), lista, ps.length ? null : el('p', { class: 'fraco' }, 'Os nomes de heróis, vilões e lugares mais comuns já vêm ensinados.'))
 }
-const ACOES = { repetidas: () => varrerRepetidas(), atualizar: () => novidades(), nuvem: () => nuvem(), meudrive: () => meuDrive(), adicionar, ajustes: () => ajustes(), dicionario: () => dicionario(), novidades: () => novidades(), ajuda: () => ajuda(), historico: () => { fechar(); if (L.atual()) L.sairLeitor(); ver = 'lendo'; desenhar() }, bitoca: () => { fechar(); B.abrirPainel() } }
+const ACOES = { repetidas: () => varrerRepetidas(), atualizar: () => novidades(), nuvem: () => nuvem(), meudrive: () => meuDrive(), personagens: () => personagens(), receber: () => DI.digitar(importar), adicionar, ajustes: () => ajustes(), dicionario: () => dicionario(), novidades: () => novidades(), ajuda: () => ajuda(), historico: () => { fechar(); if (L.atual()) L.sairLeitor(); ver = 'lendo'; desenhar() }, bitoca: () => { fechar(); B.abrirPainel() } }
 function ajuda(abrir) {
   const lista = el('div'), b = el('input', { type: 'search', id: 'guiaBusca', placeholder: 'Buscar no guia', 'aria-label': 'Buscar no guia', oninput: () => des() })
   const item = (g, aberto) => el('details', { open: aberto }, el('summary', {}, g.t, g.desde === VERSAO ? el('span', { class: 'novo' }, 'Novo') : null), g.p ? el('p', {}, g.p) : null, g.passos ? el(g.id === 'bitoca' ? 'ul' : 'ol', {}, g.passos.map(p => el('li', {}, p))) : null, g.acao ? el('button', { class: 'linha', style: 'margin-bottom:16px', onclick: () => ACOES[g.acao]() }, 'Me leva lá') : null)
@@ -309,6 +313,8 @@ function vozes() {
   const testar = d => { A.ligar(); if (!A.estado.vozPronta) recado('Aquecendo o estúdio…', 8000); const f = { texto: fala[d.genero], quem: d.nome, emocao: 'Natural', forca: .6 }; L.prepararTexto().then(() => A.dublar(A.preparar(f, { voz: d.id }, op), f)).catch(e => recado(e.message)) }
   janela('Elenco de vozes', el('p', {}, 'Todas já estão no aparelho e funcionam sem internet. Para trocar a voz de um personagem, toque no rosto dele durante a leitura.'), el('h3', {}, 'Masculinas'), grupo('m'), el('h3', {}, 'Femininas'), grupo('f'))
 }
+/** Lista de quem o app conhece; o botão de cada um fala com a voz e a personalidade dele. */
+const personagens = () => listaPers({ obras: () => obras, jeitos: L.jeitos, ouvir: x => { A.ligar(); if (!A.estado.vozPronta) recado('Aquecendo o estúdio…', 8000); const f = comJeito({ texto: x.d.genero === 'f' ? 'Fique perto de mim. Vamos sair daqui juntos!' : 'Eu avisei: esta cidade tem quem a proteja.', quem: x.nome, emocao: 'Natural', forca: .6 }, L.jeitos()[x.nome], x.g); L.prepararTexto().then(() => A.dublar(A.preparar(f, { voz: x.d.id, tom: tomDe(x.nome), ritmo: 1 }, op), f)).catch(e => recado(e.message)) } })
 let convite; addEventListener('beforeinstallprompt', e => { e.preventDefault(); convite = e; $('instalar').hidden = false }); $('instalar').onclick = () => { convite?.prompt(); $('instalar').hidden = true }
 // ───────── atualização ─────────
 const botaoNova = () => { const b = $('atualizar'); b.hidden = !AT.nova; if (AT.nova) b.textContent = 'Atualizar para ' + AT.nova.versao }
@@ -319,7 +325,7 @@ async function atualizarApp() {
 }
 $('atualizar').onclick = atualizarApp
 const procurarNova = async e => { const b = e.target; b.disabled = true; try { await AT.procurar(); botaoNova(); if (AT.nova) { fechar(); atualizarApp() } else b.textContent = 'Você já tem a mais recente' } catch { b.textContent = 'Sem internet agora' } }
-const JANELAS = { nuvem, vozes, dicionario, ajustes, ajuda, novidades, compartilhar: () => P.compartilhar(janela) }
+const JANELAS = { nuvem, vozes, personagens, dicionario, ajustes, ajuda, novidades, compartilhar: () => P.compartilhar(janela) }
 document.addEventListener('click', e => { const b = e.target.closest('[data-abrir]'); if (b) JANELAS[b.dataset.abrir](); const v = e.target.closest('[data-ver]'); if (v) { ver = v.dataset.ver; desenhar() } })
 $('bAjustes').onclick = () => { L.parar(); ajustes() }
 $('janela').querySelector('.fechar').onclick = fechar; $('janela').addEventListener('click', e => { if (e.target === $('janela')) fechar() }); $('janela').addEventListener('close', () => { if ($('janela').contains($('recado'))) document.body.append($('recado')); if (!L.depurar().tocando) A.parar() })
@@ -348,6 +354,7 @@ setTimeout(() => B.estudar(), 4000); if (nativoPc) lerPastaPc().then(() => nuvem
 P.boasVindas(janela, fechar, { vazia: !obras.some(o => !o.demo), adicionar, instalar: () => { if (!convite) return false; convite.prompt(); return true } })
 setTimeout(async () => { await datar(); separar() }, 6000); setInterval(() => { N.retomar(elo); rede() }, 15000)
 addEventListener('visibilitychange', () => nuvemLogo(document.hidden ? 0 : 1500)); addEventListener('online', () => nuvemLogo())
+const chegada = () => { const c = DI.doLink(); if (c) DI.receber(c, importar) }; chegada(); addEventListener('hashchange', chegada)
 if (doDrive) setTimeout(() => meuDrive(true), 300)
 if (voltou === 'nova') recado('Nuvem ligada. Sua estante está sendo enviada.', 6000)
 if (navigator.serviceWorker && !nativoPc && !window.crossOriginIsolated && !sessionStorage.getItem('vozhq.recarga')) navigator.serviceWorker.addEventListener('controllerchange', () => { if (L.atual() || importando) return; sessionStorage.setItem('vozhq.recarga', '1'); location.reload() })
