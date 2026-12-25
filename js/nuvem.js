@@ -4,6 +4,8 @@ import { el, recado } from './util.js'
 const API = 'https://www.googleapis.com/drive/v3/files', UP = 'https://www.googleapis.com/upload/drive/v3/files', ESCOPO = 'https://www.googleapis.com/auth/drive.file'
 // No app de Android, quem abre a conta é o Chrome; a resposta volta para o app (js/voltaapk.js e Main.java).
 const apk = window.VozNativa
+// APK até a casca 3: o toque cai mais abaixo do que o desenho. A folha de estilo aumenta a área dos botões da leitura.
+if (apk && (apk.casca?.() || 0) < 4) document.documentElement.classList.add('toquebaixo')
 export const podeEntrar = !apk || (apk.casca?.() || 0) >= 3
 const ler = () => { try { return JSON.parse(localStorage.getItem('vozhq.nuvem') || '{}') } catch { return {} } }
 export let cfg = ler()

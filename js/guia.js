@@ -1,7 +1,8 @@
 // VozHQ · Fonte única da versão, das novidades e da ajuda.
 // O guia e o Bitoca leem daqui: ao lançar uma versão, mude VERSAO, some um item em NOVIDADES e marque os tópicos novos com "desde".
-export const VERSAO = '4.4.0'
+export const VERSAO = '4.4.1'
 export const NOVIDADES = [
+  { v: '4.4.1', t: 'Botões respondem no app de Android', data: '25/12/2026', itens: ['O toque nos botões da leitura voltou a funcionar no app instalado', 'APK novo: a tela inteira responde exatamente onde você toca'] },
   { v: '4.4.0', t: 'Sumários, sotaque e botões no telefone', data: '25/12/2026', itens: ['Sumário lido item por item: “Introdução, página 3”, sem grudar no próximo título', 'Narradora dos livros e documentos mais brasileira, também nos títulos curtos', 'No telefone e no tablet, Início, Parar e Pausar ficam sempre à vista durante a leitura'] },
   { v: '4.3.1', t: 'Estante da nuvem mais rápida e com andamento', data: '25/12/2026', itens: ['Ao trazer a estante, a tela mostra cada etapa e avisa se algo falhar', 'As revistas aparecem assim que a lista chega; as capas vêm logo depois, seis por vez', 'Se a conta não tiver revistas na nuvem, o app diz qual conta você usou'] },
   { v: '4.3.0', t: 'Sua estante no app de Android', data: '25/12/2026', itens: ['O APK agora entra na sua conta do Google e traz a sua estante inteira', 'Botão “Guardar tudo neste aparelho”, para ler sem internet', '“Meus aparelhos”: confirme que é você e envie o app para outro celular ou tablet', 'Quem não tem estante na nuvem começa com o app vazio'] },
