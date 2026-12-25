@@ -10,6 +10,8 @@ Responda SOMENTE um JSON: {"falas":[{"quem":"","texto":"","caixa":[ymin,xmin,yma
 export const cfg = () => { try { return JSON.parse(localStorage.getItem('vozhq.ia') || '{}') } catch { return {} } }
 export const salvarCfg = c => localStorage.setItem('vozhq.ia', JSON.stringify(c))
 export const disponivel = () => { const c = cfg(); return c.ligada && !!c.chave }
+/** A IA também lê as páginas das HQs? É separado do Bitoca: gasta mais do limite grátis. */
+export const dirige = () => disponivel() && cfg().dirigir !== false
 
 const API = 'https://generativelanguage.googleapis.com/v1beta/'
 export async function listarModelos(chave) {
@@ -46,4 +48,12 @@ export function normalizar(d, emocoes) {
 export async function conversar(pedido) {
   const { chave, modelo } = cfg(), r = await fetch(API + 'models/' + modelo + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': chave }, body: JSON.stringify({ contents: [{ parts: [{ text: pedido }] }], generationConfig: { temperature: .4 } }) })
   if (!r.ok) throw Error('IA ' + r.status); const t = (await r.json()).candidates?.[0]?.content?.parts?.map(p => p.text || '').join('').trim(); if (!t) throw Error('IA sem resposta'); return t
+}
+
+/** Uma volta do agente: manda a conversa e as ferramentas, devolve a mensagem do modelo inteira (com as assinaturas dele). */
+export async function agir(corpo, sinal) {
+  const { chave, modelo } = cfg(), tempo = AbortSignal.timeout ? AbortSignal.any?.([sinal, AbortSignal.timeout(45000)]) || sinal : sinal
+  const r = await fetch(API + 'models/' + modelo + ':generateContent', { method: 'POST', signal: tempo, headers: { 'Content-Type': 'application/json', 'x-goog-api-key': chave }, body: JSON.stringify(corpo) })
+  if (!r.ok) throw Error(r.status === 429 ? 'O limite grátis da IA acabou por agora' : r.status === 400 || r.status === 403 ? 'O Google recusou o pedido. Confira a chave em Ajustes' : r.status === 404 ? 'Este modelo saiu do ar. Escolha outro em Ajustes' : 'A IA está fora do ar (erro ' + r.status + ')')
+  const m = (await r.json()).candidates?.[0]?.content; if (!m?.parts?.length) throw Error('A IA não respondeu'); return { role: 'model', parts: m.parts }
 }

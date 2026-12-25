@@ -66,7 +66,7 @@ async function criarRoteiro(o, d, p, aviso, lona) {
       return { falas, quadros: [], feito: 'texto' }
     }
     if (!lona) { lona = document.createElement('canvas'); await d.pintar(p, lona) }
-    if (IA.disponivel() && navigator.onLine) try {
+    if (IA.dirige() && navigator.onLine) try {
       aviso?.('A IA está dirigindo a cena')
       const ant = await banco.ler('roteiros', o.id + ':' + (p - 1))
       falas = await IA.analisar(lona, { titulo: o.titulo + (o.serie ? ' (' + o.serie + ')' : ''), manga: o.manga, conhecidos: extras.slice(-40), emocoes: Object.keys(D.EMOCOES), antes: ant?.falas?.slice(-3).map(f => f.quem + ': ' + f.texto).join(' | ') })
@@ -273,7 +273,9 @@ function marcarTocar(t) { tocando = t; $('tocar').querySelector('use').setAttrib
 // No WebView do Android não existe speechSynthesis: sempre por window, senão pausar, parar e sair quebram.
 export function parar() { vez++; A.parar(); window.speechSynthesis?.cancel(); marcarTocar(false); A.tocarTrilha(null) }
 const dormir = ms => new Promise(r => setTimeout(r, ms))
-let falhas = 0, reserva = false
+let falhas = 0, reserva = false, noFim = async () => false
+/** O Bitoca continua a fila de leitura quando a história acaba. */
+export const aoTerminar = f => { noFim = f }
 export async function rodar() {
   if (!doc) return; const eu = ++vez; A.ligar(); marcarTocar(true); trava()
   if (!falas.length) { const r = roteiroDe(obra, doc, n, { lona: doc.tipo === 'texto' ? null : copiar(arte) }); falas = daObra((await r.catch(() => ({ falas: [] }))).falas, obra); if (eu !== vez) return; desenharRoteiro() }
@@ -284,7 +286,7 @@ export async function rodar() {
     if (eu !== vez) return
   }
   if (!falas.length) await dormir(900); if (eu !== vez) return
-  if (n < doc.total && op.continuo) irPagina(n + 1, 0, true); else { i = Math.max(0, falas.length - 1); parar(); if (n >= doc.total) { obra.lido = true; salvarObra(obra); recado('Fim da história. Bravo!') } }
+  if (n < doc.total && op.continuo) irPagina(n + 1, 0, true); else { i = Math.max(0, falas.length - 1); parar(); if (n >= doc.total) { obra.lido = true; await salvarObra(obra); recado('Fim da história. Bravo!'); if (eu + 1 === vez) noFim().catch(e => recado(e.message)) } }
 }
 async function dizer(f, eu) {
   const nomeSis = sistema(f), pr = prepara(f); if (!pr.partes.length) return
@@ -392,11 +394,12 @@ export function abrirElenco() {
     return el('div', { class: 'papel' }, miniatura(obra, nome), el('div', {}, el('b', {}, nome), el('span', { class: 'fraco' }, 'voz de ' + nv)), el('div', { class: 'bt' }, el('button', { class: 'linha', 'aria-label': 'Ouvir ' + nome, onclick: () => ouvir(nome, p) }, 'Ouvir'), el('button', { class: 'cheio', onclick: () => estudio(nome) }, 'Trocar'))) }) : el('p', {}, 'O elenco aparece assim que a primeira página for lida.'))
 }
 async function ouvir(nome, p, texto) { const f = falas.find(x => x.quem === nome) || { texto: texto || 'Esta história precisa de coragem. Vamos juntos?', emocao: 'Natural', forca: .6 }; const x = { ...f, quem: nome, texto: f.texto.slice(0, 130) }; A.ligar(); if (p.voz.startsWith('sys:')) return dizerSistema(x, A.preparar(x, { ...p, voz: 'augusto' }, modoDaObra()), p.voz.slice(4)).catch(e => recado(e.message)); if (!A.estado.vozPronta) recado('Aquecendo o estúdio…', 8000); try { await A.dublar(A.preparar(x, p, modoDaObra()), x) } catch (e) { recado(e.message) } }
+export async function darVoz(nome, id) { const p = obra.elenco[nome]; p.voz = id; p.efeito = null; delete p.auto; if (nome === 'Narrador') localStorage.setItem(chaveNarrador(obra), id.startsWith('sys:') ? 'augusto' : id); await salvarObra(obra) }
 export function estudio(nome) {
   const p = obra.elenco[nome], ef = { '': 'Nenhum', monstro: 'Monstro', abismo: 'Abismo', divino: 'Divino', armadura: 'Armadura', robo: 'Robô', radio: 'Rádio', titan: 'Trovão', rocha: 'Pedra', bruto: 'Brutamontes', velho: 'Voz trêmula' }
   const sv = vozesSistema()
   const desenhar = () => {
-    const card = (id, nm, desc) => el('div', { class: 'voz' + (p.voz === id ? ' on' : '') }, el('button', { class: 'ouvir', 'aria-label': 'Ouvir ' + nm, onclick: () => ouvir(nome, { ...p, voz: id }) }, icone('play')), el('button', { class: 'pega', onclick: async () => { p.voz = id; p.efeito = null; delete p.auto; if (nome === 'Narrador') localStorage.setItem(chaveNarrador(obra), id.startsWith('sys:') ? 'augusto' : id); await salvarObra(obra); desenhar(); ouvir(nome, p) } }, el('b', {}, nm), el('small', {}, desc)))
+    const card = (id, nm, desc) => el('div', { class: 'voz' + (p.voz === id ? ' on' : '') }, el('button', { class: 'ouvir', 'aria-label': 'Ouvir ' + nm, onclick: () => ouvir(nome, { ...p, voz: id }) }, icone('play')), el('button', { class: 'pega', onclick: async () => { await darVoz(nome, id); desenhar(); ouvir(nome, p) } }, el('b', {}, nm), el('small', {}, desc)))
     const reg = (rot, k, min, max) => { const o = el('output', {}, pct(p[k] || 1) + '×'); return el('div', { class: 'regua' }, el('span', {}, rot), el('input', { type: 'range', min, max, step: .01, value: p[k] || 1, 'aria-label': rot, oninput: e => { p[k] = +e.target.value; o.textContent = pct(p[k]) + '×' }, onchange: () => { salvarObra(obra); ouvir(nome, p) } }), o) }
     const c = $('conteudo'), y = c.scrollTop
     const outros = Object.keys(obra.elenco).filter(x => x !== nome)
@@ -421,7 +424,7 @@ $('falouErrado').onclick = falouErrado; $('bElenco').onclick = abrirElenco; $('n
 function abrirRoteiro(s) { $('roteiro').hidden = !s; leitor.classList.toggle('comroteiro', s); $('bRoteiro').setAttribute('aria-pressed', s); setTimeout(() => falas[i] && doc?.tipo !== 'texto' ? seguir(falas[i]) : null, 320) }
 $('bRoteiro').onclick = () => abrirRoteiro($('roteiro').hidden); $('fecharRoteiro').onclick = () => abrirRoteiro(false)
 $('refazer').onclick = async () => { parar(); const p = n; await banco.apagar('roteiros', obra.id + ':' + p); irPagina(p) }
-function mostrarModo() { $('modo').querySelector('use').setAttribute('href', op.modo === 'quadro' ? '#i-quadro' : '#i-pagina'); $('velocidade').textContent = pct(op.ritmo) + '×' }
+export function mostrarModo() { $('modo').querySelector('use').setAttribute('href', op.modo === 'quadro' ? '#i-quadro' : '#i-pagina'); $('velocidade').textContent = pct(op.ritmo) + '×' }
 $('modo').onclick = () => { op.modo = op.modo === 'quadro' ? 'pagina' : 'quadro'; guardarOp(); mostrarModo(); livre = false; recado(op.modo === 'quadro' ? 'Câmera quadro a quadro' : 'Página na tela'); falas[i] ? seguir(falas[i]) : enquadrarPagina() }
 /** Volume do app: botão, controle deslizante, tecla S (sem som) e setas para cima e para baixo. */
 export function porVolume(v, fala) {

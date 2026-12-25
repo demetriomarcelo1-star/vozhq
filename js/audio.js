@@ -51,7 +51,7 @@ const pedir = (m, pr = 0) => { const id = ++seq, p = new Promise((ok, no) => { e
 /** O que foi pedido antes de pular ou trocar de fala vai para o fim da fila. */
 export const esfriar = () => { for (const x of fila) if (x.pr >= 0 && x.pr < 9) x.pr = 9 }
 const apressar = (id, pr) => { const x = fila.find(x => x.id === id); if (x && pr < x.pr) x.pr = pr }
-function mandar(id, m) { if (nativo) { saiu.set(id, performance.now()); return nativo.falar(id, JSON.stringify(m)) } try { worker().postMessage({ ...m, id, fios }) } catch (e) { religar(e.message) } }
+function mandar(id, m) { if (nativo) { saiu.set(id, performance.now()); setTimeout(() => { if (espera.has(id)) window.vozNativaPronta(id, 'A voz demorou demais para responder') }, estado.vozPronta ? 45000 : 120000); return nativo.falar(id, JSON.stringify(m)) } try { worker().postMessage({ ...m, id, fios }) } catch (e) { religar(e.message) } }
 /** Se o motor cair, sobe outro mais leve e refaz os pedidos que ficaram no meio. */
 function religar(motivo) {
   console.warn('voz', motivo); w?.terminate(); w = null; estado.vozPronta = false; estado.falha = motivo; estado.quedas = (estado.quedas || 0) + 1; fios = Math.max(1, fios >> 1)
@@ -231,8 +231,11 @@ export async function dublar(prep, fala, { pan = 0, aoPalavra = () => {}, aoCome
     const mapa = mapaVoz(g.audio), ini = ctx.currentTime + .02, dur = buf.duration / prep.receita.tom, a0 = antes / soma, a1 = (antes + tam[i]) / soma
     if (!i) aoComecar()
     if (trilha) trilhaGanho.gain.setTargetAtTime(trilha.nivel * .55, ctx.currentTime, .3)
-    await new Promise(fim => {
-      eu.fim = fim; principal.onended = fim; fontes.forEach(f => { if (f.buffer) f.start(ini) })
+    let vigia; await new Promise((fim, erro) => {
+      eu.fim = fim; principal.onended = fim
+      // Se o aparelho cortar o som no meio (ligação, tela, outro app), religa; se não voltar, avisa em vez de ficar parado.
+      let antesT = -1, preso = 0; vigia = setInterval(() => { if (document.hidden) return; const t = ctx.currentTime; if (t > ini + dur + 1.5) return fim(); if (t !== antesT) { antesT = t; preso = 0; return } if (++preso === 2 || preso === 5) ctx.resume().catch(() => {}); if (preso > 9) erro(Error('O som do aparelho parou')) }, 1000)
+      fontes.forEach(f => { if (f.buffer) f.start(ini) })
       let ult = -1
       const passo = () => {
         if (eu.parado || tocando !== eu) return
@@ -243,7 +246,7 @@ export async function dublar(prep, fala, { pan = 0, aoPalavra = () => {}, aoCome
         requestAnimationFrame(passo)
       }
       passo()
-    })
+    }).finally(() => clearInterval(vigia))
     fontes.forEach(f => { try { f.stop() } catch {} })
     if (eu.parado) return false
     antes += tam[i]
