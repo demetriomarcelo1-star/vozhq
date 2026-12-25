@@ -17,16 +17,35 @@ export async function abrirRar(buf) {
 }
 const assinatura = async f => { const b = new Uint8Array(await f.slice(0, 8).arrayBuffer()); return b[0] === 0x50 && b[1] === 0x4b ? 'zip' : b[0] === 0x52 && b[1] === 0x61 && b[2] === 0x72 ? 'rar' : b[0] === 0x25 && b[1] === 0x50 ? 'pdf' : '' }
 
+// ───── PDFs com os acentos embaralhados: a página aparece certa, mas o texto de dentro usa outra tabela de letras ("atenÁ„o" = atenção) ─────
+const tabela = nome => { const d = new TextDecoder(nome); return Array.from({ length: 256 }, (_, i) => d.decode(new Uint8Array([i]))) }
+let trocas
+const tabelas = () => trocas ||= (() => {
+  const mac = tabela('macintosh'), win = tabela('windows-1252'), de = (a, b) => { const m = new Map(a.map((c, i) => [c, b[i]]).slice(128)); return s => s.replace(/[^\x00-\x7f]/g, c => m.get(c) ?? c) }, volta = new Map(win.map((c, i) => [c, i]))
+  const utf = s => s.replace(/[^\x00-\x7f]+/g, t => { const b = [...t].map(c => volta.get(c)); if (b.includes(undefined)) return t; try { return new TextDecoder('utf-8', { fatal: true }).decode(new Uint8Array(b)) } catch { return t } })
+  return [de(mac, win), de(win, mac), utf]
+})()
+const BOA = /^(?:\p{Lu}?[a-záàâãéêíóôõúçüñ]+|[A-ZÁÀÂÃÉÊÍÓÔÕÚÇÜÑ]+)$/u
+/** Conta palavras com acento que parecem português menos as que não parecem. */
+const nota = s => { let n = 0; for (const w of s.match(/[^\s\x21-\x2f\x3a-\x40\x5b-\x60\x7b-\x7e“”‘’–—…•]*[^\x00-\x7f\s“”‘’–—…•][^\s\x21-\x2f\x3a-\x40\x5b-\x60\x7b-\x7e“”‘’–—…•]*/g) || []) if (/[A-Za-z]/.test(w)) n += BOA.test(w) ? 1 : -1; return n }
+/** Devolve a função que desembaralha o texto, ou nada se ele já está certo. */
+export function qualTroca(s) { if (!/[^\x00-\x7f]/.test(s)) return; const base = nota(s); if (base >= 0 && !/\p{Ll}[ÁÍÌÈÛÙ„·˙ı‚‡]\p{Ll}|\p{Ll}Ã[\x80-\xbf]/u.test(s)) return; let m, mn = Math.max(base, 0); for (const f of tabelas()) { const n = nota(f(s)); if (n > mn) { mn = n; m = f } } return m }
+/** Texto sem conserto possível (símbolos no lugar das letras): melhor ler a página pela imagem. */
+export const ilegivel = s => { const ws = s.match(/\S{3,}/g) || []; return ws.length > 20 && ws.filter(w => /[\ue000-\uf8ff\ufffd\x00-\x08\x0e-\x1f]|\p{L}[^\p{L}\p{M}\d\s.,;:!?'’"“”()\/\-–—…\[\]ºª@&]+\p{L}/u.test(w)).length > ws.length * .15 }
+
 /** Abre um arquivo e devolve { tipo:'imagem'|'texto', total, pintar(n,canvas), textoPdf?(n), paginas? } */
 export async function abrir(file) {
   const e = ext(file.name), real = await assinatura(file)
   if (e === 'pdf' || real === 'pdf') {
-    const lib = await comPdf(), tarefa = lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false, cMapUrl: base + 'vendor/cmaps/', cMapPacked: true, standardFontDataUrl: base + 'vendor/standard_fonts/', wasmUrl: base + 'vendor/pdfwasm/' }), pdf = await tarefa.promise
+    const lib = await comPdf(), tarefa = lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false, cMapUrl: base + 'vendor/cmaps/', cMapPacked: true, standardFontDataUrl: base + 'vendor/standard_fonts/', wasmUrl: base + 'vendor/pdfwasm/' }), pdf = await tarefa.promise, trocadas = new Map()
     return {
       tipo: 'imagem', total: pdf.numPages, interno: (await pdf.getMetadata().catch(() => null))?.info?.Title || '', fechar: () => tarefa.destroy(),
       async pintar(n, c, alvo = 1500) { const p = await pdf.getPage(n), u = p.getViewport({ scale: 1 }), v = p.getViewport({ scale: Math.min(alvo / u.width, 2400 / u.height, 6) }); c.width = Math.round(v.width); c.height = Math.round(v.height); await p.render({ canvasContext: c.getContext('2d', { willReadFrequently: true }), canvas: c, viewport: v }).promise; p.cleanup() },
       async texto(n) {
-        const p = await pdf.getPage(n), v = p.getViewport({ scale: 1 }), t = await p.getTextContent(), out = []
+        const p = await pdf.getPage(n), v = p.getViewport({ scale: 1 }), t = await p.getTextContent(), out = [], porFonte = new Map()
+        for (const i of t.items) if (i.str) porFonte.set(i.fontName, (porFonte.get(i.fontName) || '') + (i.hasEOL ? i.str + '\n' : i.str + ' '))
+        for (const [f, s] of porFonte) { const c = qualTroca(s); if (c) trocadas.set(f, c) } // cada fonte do PDF tem a sua tabela de letras
+        for (const i of t.items) { const c = trocadas.get(i.fontName); if (c && i.str) i.str = c(i.str) }
         for (const i of t.items) { if (!i.str?.trim()) continue; const m = lib.Util.transform(v.transform, i.transform), h = Math.hypot(m[2], m[3]) || i.height; out.push({ s: i.str, x0: m[4] / v.width, x1: (m[4] + i.width) / v.width, y0: (m[5] - h * .82) / v.height, y1: (m[5] + h * .22) / v.height, h: h / v.height }) }
         return out
       },

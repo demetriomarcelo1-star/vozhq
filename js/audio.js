@@ -155,9 +155,9 @@ export function preparar(fala, elenco, op) {
   const voz = { ...dublador(elenco.voz), ...(elenco.ajuste || {}) }
   voz.tom = (dublador(elenco.voz).tom) * (elenco.tom || 1); voz.ritmo = dublador(elenco.voz).ritmo * (elenco.ritmo || 1)
   if (elenco.efeito !== undefined && elenco.efeito !== null) voz.efeito = elenco.efeito
-  const r = interpretar(fala, voz, op), partes = respirar(paraFala(fala.texto))
+  const r = interpretar(fala, voz, op), partes = respirar(paraFala(fala.texto, op.leitura))
   // A altura muda na reprodução; o ritmo é compensado na geração para a fala não encolher.
-  return { receita: r, voz, partes, gravar: i => gravar(partes[i], voz, r.ritmo / r.tom, op.passos > 6 ? op.passos : estado.custo > .95 ? 4 : 5, r.canto, Math.round(r.silencio * r.tom), r.desvio) }
+  return { receita: r, voz, partes, leitura: op.leitura, gravar: i => gravar(partes[i], voz, r.ritmo / r.tom, op.passos > 6 ? op.passos : op.capricho && estado.custo && estado.custo < .5 ? 8 : estado.custo > .95 ? 4 : 5, r.canto, Math.round(r.silencio * r.tom), r.desvio) }
 }
 
 // ───── reprodução ─────
@@ -207,7 +207,7 @@ function mapaVoz(a) {
 export async function dublar(prep, fala, { pan = 0, aoPalavra = () => {}, aoComecar = () => {}, aoNivel = () => {} } = {}) {
   ligar(); parar()
   const eu = tocando = { fontes: [], parado: false }
-  const palavras = fala.texto.split(/\s+/).filter(Boolean), peso = palavras.map(p => Math.max(1.4, paraFala(p).replace(/[^\p{L}]/gu, '').length + .8)), total = peso.reduce((a, b) => a + b, 0)
+  const palavras = fala.texto.split(/\s+/).filter(Boolean), peso = palavras.map(p => Math.max(1.4, paraFala(p, prep.leitura).replace(/[^\p{L}]/gu, '').length + .8)), total = peso.reduce((a, b) => a + b, 0)
   const acum = []; let s = 0; for (const p of peso) { acum.push(s / total); s += p }
   const tam = prep.partes.map(p => p.length), soma = tam.reduce((a, b) => a + b, 0); let antes = 0
   for (let i = 0; i < prep.partes.length; i++) {

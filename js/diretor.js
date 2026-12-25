@@ -37,7 +37,7 @@ const PISTAS = [
   ['Dor', R('argh+|aa+i+|ugh+|d[óo]i|minha cabe[çc]a|meu bra[çc]o|estou ferid[oa]|unf+|ai'), 2.6],
   ['Alegria', R('ha ?ha(?: ?ha)*|he ?he(?: ?he)*|viva|oba|conseguimos|que bom|maravilh(?:a|oso|osa)|feliz|parab[ée]ns|[óo]timo|adorei|legal|incr[íi]vel|uhu+|k{3,}'), 2.2],
   ['Ternura', R('meu amor|querid[oa]s?|te amo|amo voc[êe]|meu filho|minha filha|meu bem|carinho|obrigad[oa]|vai ficar tudo bem'), 2.6],
-  ['Surpresa', R('o qu[êe]|qu[êe]|n[ãa]o acredito|imposs[íi]vel|meu deus|c[ée]us|nossa|uau|como pode|n[ãa]o pode ser|veja[m]?|olhe[m]?|santo deus|essa n[ãa]o'), 2.1],
+  ['Surpresa', R('(?:o )?quê|(?:o )?que(?= ?[?!])|n[ãa]o acredito|imposs[íi]vel(?= ?[?!…])|meu deus|c[ée]us(?= ?[!,])|nossa(?= ?[!,])|uau|como pode|n[ãa]o pode ser|veja[m]?(?= ?[!,])|olhe[m]?(?= ?[!,])|santo deus|essa n[ãa]o'), 2.1],
   ['Ironia', R('ah, claro|claro, claro|que gracinha|muito engra[çc]ado|velho reclam[ãa]o|s[óo] (?:me )?faltava|que surpresa|retocar a maquiagem|g[êe]nio|grande coisa|tolinh[oa]'), 2.4],
   ['Suspense', R('algo (?:est[áa]|estranho)|estranho|quem est[áa] a[íi]|escurid[ãa]o|sombras?|sil[êe]ncio|de repente|mist[ée]rio(?:so|sa)?|enquanto isso|sem saber|mal sabe[m]?|n[ãa]o faz id[ée]ia|algu[ée]m nos observa|pressinto'), 1.8],
   ['Solene', R('por odin|por asgard|em nome d[aeo]|juro|juramento|honra|eu sou (?:o|a)|deus d[oae]|poderos[oa]|destino|profecia|reino|mortais|eterno|gl[óo]ria'), 2],

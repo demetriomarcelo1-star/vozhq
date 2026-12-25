@@ -1,4 +1,5 @@
 // VozHQ · Texto: corrige o que a OCR errou, devolve caixa normal e prepara a pronúncia brasileira.
+import { comoSeLe, comoSeLeDocumento } from './leitura.js'
 export const chave = s => String(s).normalize('NFC').trim().toLocaleLowerCase('pt-BR').replace(/\s+/g, ' ')
 const semAcento = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
 const P = '(?<![\\p{L}\\p{N}])', F = '(?![\\p{L}\\p{N}])'
@@ -252,22 +253,35 @@ export function definirPronuncias(pares) {
 }
 export const pronunciaDe = w => pron.get(chave(w))
 
-/** Texto exibido → texto que o dublador lê. */
-export function paraFala(t) {
+let dicao = s => s
+/** Última revisão da pronúncia, vinda de diccao.js. */
+export const definirDiccao = f => dicao = f
+/**
+ * Texto exibido → texto que a voz lê. São quatro leituras diferentes, e uma não mexe na outra:
+ * 'hq' — dublagem de quadrinhos: gritos, onomatopeias, "Cap." é capitão;
+ * 'livro' — um narrador só: siglas soletradas, séculos, medidas, referências, "cap. 3" é capítulo;
+ * 'doc' — documento: tom neutro, CPF, telefone, leis, incisos, e-mails;
+ * 'bitoca' — conversa do ajudante.
+ * O dicionário de pronúncia, que é seu, vale em todas.
+ */
+export function paraFala(t, leitura = 'hq') {
   let s = ' ' + String(t).normalize('NFC') + ' '
+  if (leitura === 'livro' || leitura === 'doc') s = (leitura === 'doc' ? comoSeLeDocumento : comoSeLe)(s, extenso, w => posto.has(w.toLowerCase()) || nomes.has(w.toLowerCase()))
   s = s.replace(/<[^>]*>/g, ' ').replace(/["“”«»*_#~^|<>{}\[\]\\]/g, ' ').replace(/[()]/g, ', ').replace(/…/g, '...').replace(/\s[-–—]+\s/g, ', ').replace(/^\s*[-–—]+\s*/, '').replace(/--+/g, ', ')
   s = s.replace(/(?<!\p{L})(\p{L}{2,4})\.(?=\s)/gu, (m, a) => ABREV[a.toLowerCase()] && a.toLowerCase() !== 'av' || a === 'Av' ? ABREV[a.toLowerCase()] : m)
   s = s.replace(/R\$ ?(\d[\d.]*)(?:,(\d\d))?/g, (m, a, c) => { const v = +a.replace(/\./g, ''); return extenso(v) + (v === 1 ? ' real' : ' reais') + (+c ? ' e ' + extenso(+c) + ' centavos' : '') })
     .replace(/(\d{1,2})[h:](\d{2})(?!\d)h?/g, (m, a, b) => +a < 25 && +b < 60 ? FEM(extenso(+a)) + ' horas' + (+b ? ' e ' + extenso(+b) : '') : m).replace(/(\d+)h(?!\p{L})/gu, (m, a) => FEM(extenso(+a)) + ' horas')
     .replace(/(\d+)[º°](?!\p{L})/gu, (m, a) => ORD[+a] || extenso(+a)).replace(/(\d+)ª/g, (m, a) => (ORD[+a] || extenso(+a)).replace(/o\b/g, 'a'))
-    .replace(/(\d+)\s?%/g, (m, a) => extenso(+a) + ' por cento').replace(/n[º°]\s*/gi, 'número ').replace(/(\d+)\s?km\/h/gi, (m, a) => extenso(+a) + ' quilômetros por hora')
+    .replace(/(\d+),(\d+)\s?%/g, (m, a, b) => extenso(+a) + ' vírgula ' + extenso(+b) + ' por cento').replace(/(\d+)\s?%/g, (m, a) => extenso(+a) + ' por cento').replace(/n[º°]\s*/gi, 'número ').replace(/(\d+)\s?km\/h/gi, (m, a) => extenso(+a) + ' quilômetros por hora')
     .replace(/(\d+)\s?(km|kg|cm|mm)\b/gi, (m, a, u) => extenso(+a) + ' ' + { km: 'quilômetros', kg: 'quilos', cm: 'centímetros', mm: 'milímetros' }[u.toLowerCase()])
     .replace(/(\d{1,3}(?:\.\d{3})+)/g, m => m.replace(/\./g, '')).replace(/(\d+),(\d+)/g, (m, a, b) => extenso(+a) + ' vírgula ' + extenso(+b)).replace(/(\d+)(?= (?:horas|mil |mulheres|pessoas|vezes|páginas|semanas|noites|moças|meninas))/g, (m, a) => FEM(extenso(+a))).replace(/\d+/g, m => m.length < 10 ? extenso(+m) : [...m].map(d => UN[+d]).join(' '))
     .replace(/&/g, ' e ').replace(/\+/g, ' mais ').replace(/=/g, ' igual a ').replace(/@/g, ' arroba ')
+  s = s.replace(/\/[^/\s]{1,12}\//g, m => /[ɐɛɔʃʒɲʎɾʁɡŋʊɪʌθðæə\u0303]|^\/[a-zãẽĩõũ]\/$/u.test(m) ? ' ' : m) // símbolo fonético: o guia explica em palavras
   if (pronRe) s = s.replace(pronRe, m => pron.get(chave(m)) || m)
+  s = dicao(s)
   s = s.replace(/(?<!\p{L})\p{Lu}{2,}(?!\p{L})/gu, w => SIGLAS.test(w) || w.length < 4 && !posto.has(w.toLowerCase()) ? w : w.toLowerCase())
   for (const [r, v] of INTERJ) s = s.replace(r, v)
-  s = s.replace(/(\p{L})\1{3,}/giu, '$1$1$1').replace(/[!?]{2,}/g, m => m.includes('?') ? '?' : '!').replace(/\s+([,.;:!?])/g, '$1').replace(/,(?:\s*,)+/g, ',').replace(/([.!?]),/g, '$1').replace(/\s+/g, ' ').replace(/^[\s,;:.]+(?=\p{L})/u, '').trim()
+  s = s.replace(/(\p{L})\1{3,}/giu, '$1$1$1').replace(/[!?]{2,}/g, m => m.includes('?') ? '?' : '!').replace(/\s+([,.;:!?])/g, '$1').replace(/,(?:\s*,)+/g, ',').replace(/,+\s*([.!?;:])/g, '$1').replace(/([.!?]),/g, '$1').replace(/\s+/g, ' ').replace(/^[\s,;:.]+(?=\p{L})/u, '').trim()
   if (s && !/[.!?]$/.test(s)) s = s.replace(/[,;:\-]+$/, '') + '.'
   return s
 }

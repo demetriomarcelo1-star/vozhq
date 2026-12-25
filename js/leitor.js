@@ -2,11 +2,13 @@
 import { $, el, icone, recado, janela, fechar, op, guardarOp, corDe, baixar, pct } from './util.js'
 import * as banco from './banco.js'
 import * as T from './texto.js'
+import * as DC from './diccao.js'
 import * as E from './elenco.js'
 import * as D from './diretor.js'
 import * as A from './audio.js'
 import * as IA from './ia.js'
-import { abrir as abrirArquivo, prosa, paragrafosPdf } from './arquivos.js'
+import { estanteDe } from './estantes.js'
+import { abrir as abrirArquivo, prosa, paragrafosPdf, qualTroca, ilegivel } from './arquivos.js'
 
 const VERSAO_ROTEIRO = 8
 let obra = null, doc = null, falas = [], quadros = [], n = 1, i = 0, tocando = false, vez = 0, aoSair = () => {}
@@ -16,10 +18,10 @@ const arte = $('arte'), folha = $('folha'), palco = $('palco'), leitor = $('leit
 // ───────── dicionários ─────────
 let palavras
 export function prepararTexto() {
-  return palavras ||= Promise.all([fetch('./modelos/palavras.txt').then(r => r.text()), E.carregarMundo()]).then(([t]) => { T.carregarPalavras(t); T.registrarNomes([...E.todosNomes(), ...E.LUGARES]); recarregarPronuncias() })
+  return palavras ||= Promise.all([fetch('./modelos/palavras.txt').then(r => r.text()), E.carregarMundo(), DC.carregar()]).then(([t]) => { T.carregarPalavras(t); T.registrarNomes([...E.todosNomes(), ...E.LUGARES]); recarregarPronuncias() })
 }
 export const minhasPronuncias = () => { try { return JSON.parse(localStorage.getItem('vozhq.pron') || '[]') } catch { return [] } }
-export function recarregarPronuncias() { T.definirPronuncias([...E.PRONUNCIAS, ...minhasPronuncias()]) }
+export function recarregarPronuncias() { const m = minhasPronuncias(); DC.definirMinhas(m); DC.definirCasa(E.PRONUNCIAS); T.definirDiccao(DC.naFala); T.definirPronuncias([...E.PRONUNCIAS, ...DC.compostos(), ...m]) }
 
 // ───────── visão ─────────
 let vw, vseq = 0; const vesp = new Map()
@@ -33,16 +35,18 @@ function pedirVisao(c, manga, aviso, soTexto = false) {
   return new Promise((ok, no) => { vesp.set(id, { ok, no, aviso }); vw.postMessage({ id, pixels: im.data.buffer, width: im.width, height: im.height, manga, soTexto, fios: Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 4) >> 1)) }, [im.data.buffer]) })
 }
 
+/** Enquanto a página toca, o Bitoca estuda as palavras dela; uma vez por página e por sessão. */
+const estudadas = new WeakSet(), estudarPronuncia = (s, o) => { if (!s?.falas || estudadas.has(s)) return; estudadas.add(s); DC.estudar(s.falas, o.id).catch(e => console.warn('dicção', e)) }
 /** Produz o roteiro de uma página (guardado para sempre depois da primeira vez). */
 const emCurso = new Map(); let filaPag = Promise.resolve()
 export function roteiroDe(o, d, p, { refazer = false, aviso, lona } = {}) {
   const k = o.id + ':' + p
   if (emCurso.has(k)) return emCurso.get(k)
   const r = filaPag.then(async () => {
-    if (!refazer) { const s = await banco.ler('roteiros', k); if (s?.v === VERSAO_ROTEIRO || s && ['revisado', 'texto', 'ia'].includes(s.feito)) return s }
+    if (!refazer) { const s = await banco.ler('roteiros', k); if (s && (s.feito === 'texto' ? !qualTroca(s.falas.map(f => f.texto).join(' ')) : s.v === VERSAO_ROTEIRO || ['revisado', 'ia'].includes(s.feito))) { prepararTexto().then(() => estudarPronuncia(s, o)); return s } }
     await prepararTexto(); await reaprender(o)
     const s = await criarRoteiro(o, d, p, aviso, lona); s.v = VERSAO_ROTEIRO
-    await banco.salvar('roteiros', k, s); await salvarObra(o)
+    await banco.salvar('roteiros', k, s); await salvarObra(o); estudarPronuncia(s, o)
     return s
   })
   filaPag = r.catch(() => {}); emCurso.set(k, r); r.finally(() => emCurso.delete(k)).catch(() => {})
@@ -55,7 +59,7 @@ async function criarRoteiro(o, d, p, aviso, lona) {
   if (d.tipo === 'texto') { o.memoria.prosa ||= { ult: [] }; falas = sentirProsa(prosa(d.paginas[p - 1], o.memoria.prosa)); feito = 'texto' }
   else {
     const itens = d.texto ? await d.texto(p).catch(() => []) : [], letras = itens.reduce((s, x) => s + x.s.length, 0)
-    if (letras > 260) {
+    if (letras > 260 && !ilegivel(itens.map(x => x.s).join(' '))) {
       const ps = paragrafosPdf(itens); o.memoria.prosa ||= { ult: [] }
       falas = prosaNaPagina(ps, o)
       return { falas, quadros: [], feito: 'texto' }
@@ -99,7 +103,13 @@ function sentirProsa(fs) { let ant = null; for (const f of fs) { if (!f.emocaoFi
 /** Só o texto da página, sem mexer no elenco (créditos e sumário). */
 export const consertarAcentos = async s => { await prepararTexto(); return T.consertarAcentos(s) }
 export async function textoDaPagina(d, p, giro = 0) { if (d.texto && !giro) { const t = (await d.texto(p)).map(x => x.s).join(' '); if (t.length > 80) return t } const c = document.createElement('canvas'); await d.pintar(p, c); if (giro) { const k = document.createElement('canvas'), h = Math.round(c.height * .55); k.width = c.width; k.height = h; const g = k.getContext('2d', { willReadFrequently: true }); g.translate(c.width / 2, h / 2); g.rotate(giro * Math.PI / 180); g.drawImage(c, -c.width / 2, -h / 2 - c.height * .02); return (await pedirVisao(k, false, null, true)).baloes.map(b => b.texto.replace(/\s+/g, ' ')).join(' \n ') } return (await pedirVisao(c, false, null, true)).baloes.map(b => b.texto.replace(/\s+/g, ' ')).join(' \n ') }
+/** Livro e documento: um narrador só, do começo ao fim, em tom natural. Vale também para páginas já lidas. */
+export const umNarrador = o => leituraDe(o) === 'doc' || leituraDe(o) === 'livro' && op.umNarrador !== false
+const daObra = (fs, o) => umNarrador(o) ? fs.map(f => ({ ...f, quem: 'Narrador', emocao: f.travado ? f.emocao : 'Natural', forca: f.travado ? f.forca : .5, certeza: 1 })) : fs
+const chaveNarrador = o => ({ livro: 'vozhq.narradorLivro', doc: 'vozhq.narradorDoc' })[leituraDe(o)] || 'vozhq.narrador'
+const NARRADOR_LIVRO = 'cecilia' // de dez vozes, a que menos errou: 1 palavra em 273 lidas
 export function garantirPapel(o, f) {
+  if (f.quem === 'Narrador' && umNarrador(o) && !o.elenco.Narrador?.livro) { const de = o.elenco.Narrador, sua = de && de.voz !== 'augusto' && de.voz !== localStorage.getItem('vozhq.narrador'); return o.elenco.Narrador = { ...(sua ? de : { voz: localStorage.getItem(chaveNarrador(o)) || NARRADOR_LIVRO, tom: 1, ritmo: 1, efeito: null }), livro: true } } // a voz que você escolheu à mão fica
   const p = o.elenco[f.quem]; if (p && !(p.auto && /^Voz \d/.test(f.quem) && ['otavio', 'morgana'].includes(p.voz) && !/divino|monstro/.test(p.auto)) && !(p.auto && E.reconhecer(f.quem)?.novo)) return p
   if (f.quem === 'Narrador') return o.elenco[f.quem] = { voz: localStorage.getItem('vozhq.narrador') || 'augusto', tom: 1, ritmo: 1, efeito: null }
   const usados = new Set(Object.values(o.elenco).map(x => x.voz)), d = D.perfilDe(o.memoria, f.quem) || {}, x = f.perfil || {}
@@ -163,7 +173,7 @@ export async function irPagina(p, fala = 0, continuar = false) {
     if (await banco.ler('roteiros', obra.id + ':' + p) === undefined && doc.tipo !== 'texto') esperar('Lendo os balões')
     const r = await roteiroDe(obra, doc, p, { aviso: s => eu === vez && !$('espera').hidden && esperar(s), lona: doc.tipo === 'texto' ? null : copiar(arte) })
     if (eu !== vez) return
-    esperar(); falas = r.falas; quadros = r.quadros || []; desenharRoteiro()
+    esperar(); falas = daObra(r.falas, obra); quadros = r.quadros || []; desenharRoteiro()
     situar(falas.length ? `${falas.length} ${falas.length === 1 ? 'fala' : 'falas'} · ${(n => n + (n === 1 ? ' voz' : ' vozes'))(new Set(falas.map(f => f.quem)).size)}${r.feito === 'ia' ? ' · dirigido por IA' : ''}` : 'Página sem falas')
     if (falas.length) mostrar(Math.min(fala < 0 ? falas.length - 1 : fala, falas.length - 1), !continuar)
     if (continuar) rodar(); else if (falas.length) adiantar(i, 1)
@@ -176,7 +186,7 @@ async function adiantarPagina(p, eu) {
   try {
     const o = obra, d = doc; let c = null
     if (d.tipo !== 'texto') { naLona = 0; await d.pintar(p, lona2); if (eu !== vez) return; naLona = o.id + p; c = copiar(lona2) }
-    const r = await roteiroDe(o, d, p, { lona: c }); if (eu === vez && r.falas[0]) { prox = { p, falas: r.falas }; if (falas.length - i < 3) for (const f of r.falas.slice(0, 2)) gravarAntes(f) }
+    const r = await roteiroDe(o, d, p, { lona: c }); if (eu === vez && r.falas[0]) { const fs = daObra(r.falas, o); prox = { p, falas: fs }; if (falas.length - i < 3) for (const f of fs.slice(0, 2)) gravarAntes(f) }
   } catch (e) { console.warn('adiantar', e) }
 }
 let prox = null
@@ -236,7 +246,10 @@ function ensinarJeito(q, licao) {
   if (/^Voz \d+$/.test(q)) { const m = obra.memoria.jeitos ||= {}; D.aprenderJeito(m[q] ||= {}, licao) }
   else { const t = jeitos(); D.aprenderJeito(t[q] ||= {}, licao); t[q].em = Date.now(); localStorage.setItem('vozhq.jeitos', JSON.stringify(t)) }
 }
-const prepara = f => A.preparar(vestir(f), garantirPapel(obra, f), op)
+/** Como esta obra é lida, conforme a estante: HQ é dublada, livro é narrado, documento é lido em tom neutro. O Bitoca tem o jeito dele, em bitoca.js. */
+export const leituraDe = o => !o || o.demo ? 'hq' : estanteDe(o)
+const modoDaObra = () => { const leitura = leituraDe(obra); return leitura === 'hq' ? { ...op, leitura } : leitura === 'doc' ? { ...op, leitura, capricho: true, atuacao: 0, ritmo: op.ritmo * .97 } : { ...op, leitura, capricho: true, atuacao: umNarrador(obra) ? Math.min(op.atuacao, .6) : op.atuacao } }
+const prepara = f => A.preparar(vestir(f), garantirPapel(obra, f), modoDaObra())
 const sistema = f => { const p = garantirPapel(obra, f); return p.voz.startsWith('sys:') ? p.voz.slice(4) : '' }
 function gravarAntes(f) { if (sistema(f)) return; const p = prepara(f); if (p.partes.length) p.gravar(0).catch(() => {}) }
 function adiantar(j, q = 3) { for (const f of falas.slice(j, j + q)) gravarAntes(f); if (j + q > falas.length && prox?.p === n + 1) for (const f of prox.falas.slice(0, j + q - falas.length)) gravarAntes(f) }
@@ -246,7 +259,7 @@ const dormir = ms => new Promise(r => setTimeout(r, ms))
 let falhas = 0, reserva = false
 export async function rodar() {
   if (!doc) return; const eu = ++vez; A.ligar(); marcarTocar(true); trava()
-  if (!falas.length) { const r = roteiroDe(obra, doc, n, { lona: doc.tipo === 'texto' ? null : copiar(arte) }); falas = (await r.catch(() => ({ falas: [] }))).falas; if (eu !== vez) return; desenharRoteiro() }
+  if (!falas.length) { const r = roteiroDe(obra, doc, n, { lona: doc.tipo === 'texto' ? null : copiar(arte) }); falas = daObra((await r.catch(() => ({ falas: [] }))).falas, obra); if (eu !== vez) return; desenharRoteiro() }
   for (; i < falas.length; i++) {
     const f = falas[i]; mostrar(i)
     if (!f.texto.trim()) continue
@@ -274,7 +287,7 @@ async function dizer(f, eu) {
   const g = falas[i + 1]; await dormir(pr.receita.pausa * (g && g.quem !== f.quem ? 1 : .8) * (g && String(g.quadro) !== String(f.quadro) ? 1.35 : 1))
 }
 function dizerSistema(f, pr, nome) {
-  return new Promise((ok, no) => { const u = new SpeechSynthesisUtterance(T.paraFala(f.texto)), v = speechSynthesis.getVoices().find(v => v.name === nome); if (!v) return no(Error('Voz do sistema indisponível')); u.voice = v; u.lang = v.lang; u.rate = pr.receita.ritmo; u.pitch = Math.min(1.5, pr.receita.tom); u.volume = Math.min(1, pr.receita.volume * .85 * (op.volume ?? 1)); const tot = f.texto.split(/\s+/).length; let k = 0; u.onboundary = e => { if (e.name === 'word') palavra(f, Math.min(tot - 1, k++)) }; u.onend = ok; u.onerror = e => /interrupted|canceled/.test(e.error) ? ok() : no(Error(e.error)); speechSynthesis.speak(u) })
+  return new Promise((ok, no) => { const u = new SpeechSynthesisUtterance(T.paraFala(f.texto, leituraDe(obra))), v = speechSynthesis.getVoices().find(v => v.name === nome); if (!v) return no(Error('Voz do sistema indisponível')); u.voice = v; u.lang = v.lang; u.rate = pr.receita.ritmo; u.pitch = Math.min(1.5, pr.receita.tom); u.volume = Math.min(1, pr.receita.volume * .85 * (op.volume ?? 1)); const tot = f.texto.split(/\s+/).length; let k = 0; u.onboundary = e => { if (e.name === 'word') palavra(f, Math.min(tot - 1, k++)) }; u.onend = ok; u.onerror = e => /interrupted|canceled/.test(e.error) ? ok() : no(Error(e.error)); speechSynthesis.speak(u) })
 }
 export const vozesSistema = () => (window.speechSynthesis?.getVoices?.() || []).filter(v => /^pt[-_]BR/i.test(v.lang))
 let wl; async function trava() { try { wl = await navigator.wakeLock?.request('screen') } catch {} }
@@ -313,7 +326,7 @@ function pronuncia(texto, f, voltar) {
   const ws = [...new Set(texto.match(/[\p{L}\d][\p{L}\d'’-]+/gu) || [])], raro = w => !T.conhecida(w), esc = el('input', { type: 'text', id: 'prEsc' }), fal = el('input', { type: 'text', id: 'prFal', placeholder: 'Escreva como você fala', autocomplete: 'off' })
   const minhas = () => minhasPronuncias(), acha = w => minhas().find(p => p[0].toLowerCase() === w.toLowerCase())?.[1] || '', fx = el('div', { class: 'fichas' })
   const pega = w => { esc.value = w; fal.value = acha(w); des() }, des = () => fx.replaceChildren(...ws.map(w => el('button', { 'aria-pressed': String(w === esc.value), onclick: () => { pega(w); fal.focus() } }, w))); pega(ws.find(raro) || ws[0] || '')
-  const ouvir = () => { const w = fal.value.trim() || esc.value.trim(); if (!w) return; const tmp = { ...obra, elenco: { ...obra.elenco } }, x = { ...f, texto: w, emocao: 'Natural', forca: .5 }; A.ligar(); A.dublar(A.preparar(x, garantirPapel(tmp, x), op), x).catch(e => recado(e.message)) }
+  const ouvir = () => { const w = fal.value.trim() || esc.value.trim(); if (!w) return; const tmp = { ...obra, elenco: { ...obra.elenco } }, x = { ...f, texto: w, emocao: 'Natural', forca: .5 }; A.ligar(); A.dublar(A.preparar(x, garantirPapel(tmp, x), modoDaObra()), x).catch(e => recado(e.message)) }
   const ensinar = () => { const a = esc.value.trim(), b = fal.value.trim(); if (!a || !b) return recado('Escolha a palavra e escreva como se fala'); localStorage.setItem('vozhq.pron', JSON.stringify([[a, b], ...minhas().filter(p => p[0].toLowerCase() !== a.toLowerCase())])); recarregarPronuncias(); voltar(); recado(`Aprendi: ${a} se fala “${b}”`) }
   janela('Corrigir a pronúncia', el('p', {}, 'Toque na palavra que saiu errada e escreva como ela se fala. Exemplo: Blake, “Bleique”.'), fx, el('label', { htmlFor: 'prEsc' }, 'Palavra'), esc, el('label', { htmlFor: 'prFal' }, 'Como se fala'), fal, el('p', { class: 'fraco' }, 'Vale para todas as revistas. A legenda continua com a grafia certa.'), el('div', { class: 'pe' }, el('button', { class: 'cheio', onclick: ensinar }, 'Ensinar'), el('button', { class: 'linha', onclick: ouvir }, 'Ouvir'), el('button', { class: 'linha', onclick: voltar }, 'Voltar')))
 }
@@ -331,7 +344,7 @@ export function editar(j, nova = false) {
   const colher = () => ({ ...f, quem, texto: txt.value.replace(/\s+/g, ' ').trim(), emocao: emo, forca, ritmoF, cantoF, emocaoFixa: true })
   janela(nova ? 'Nova fala' : 'Quem fala, e como?', el('h3', {}, 'Personagem'), fx, el('div', { style: 'margin-top:10px' }, outro, dl), f.quem !== 'Narrador' ? el('label', { class: 'chave' }, `Trocar “${f.quem}” na obra inteira`, todas) : null,
     el('h3', {}, 'Emoção'), ex, el('div', { class: 'regua' }, el('span', {}, 'Intensidade'), fr), el('div', { class: 'regua' }, el('span', {}, 'Velocidade'), vr), el('div', { class: 'regua' }, el('span', {}, 'Entonação'), en), el('label', { class: 'chave' }, 'Este personagem fala sempre assim nesta emoção', sempre), el('label', { htmlFor: 'edTexto' }, 'Texto'), txt,
-    el('div', { class: 'pe' }, el('button', { class: 'cheio', onclick: salvarE }, 'Salvar'), el('button', { class: 'linha', onclick: async () => { const x = colher(); const tmp = { ...obra, elenco: { ...obra.elenco } }; A.ligar(); await A.dublar(A.preparar(x, garantirPapel(tmp, x), op), x).catch(e => recado(e.message)) } }, 'Ouvir'), el('button', { class: 'linha', onclick: () => { const antes = [...$('conteudo').childNodes]; pronuncia(txt.value, colher(), () => $('conteudo').replaceChildren(...antes)) } }, 'Corrigir pronúncia'), el('button', { class: 'linha', onclick: async () => { falas.splice(j, 1); await salvarRoteiro(); fechar(); desenharRoteiro(); if (falas.length) mostrar(Math.min(j, falas.length - 1)); else $('legenda').hidden = true } }, 'Excluir')),
+    el('div', { class: 'pe' }, el('button', { class: 'cheio', onclick: salvarE }, 'Salvar'), el('button', { class: 'linha', onclick: async () => { const x = colher(); const tmp = { ...obra, elenco: { ...obra.elenco } }; A.ligar(); await A.dublar(A.preparar(x, garantirPapel(tmp, x), modoDaObra()), x).catch(e => recado(e.message)) } }, 'Ouvir'), el('button', { class: 'linha', onclick: () => { const antes = [...$('conteudo').childNodes]; pronuncia(txt.value, colher(), () => $('conteudo').replaceChildren(...antes)) } }, 'Corrigir pronúncia'), el('button', { class: 'linha', onclick: async () => { falas.splice(j, 1); await salvarRoteiro(); fechar(); desenharRoteiro(); if (falas.length) mostrar(Math.min(j, falas.length - 1)); else $('legenda').hidden = true } }, 'Excluir')),
     el('p', { class: 'fraco' }, 'O leitor aprende com você: o figurino, a grafia, a emoção, a velocidade e a entonação de cada personagem.'))
   async function salvarE() {
     const x = colher(); if (!x.texto) return recado('Escreva o texto da fala'); const de = f.quem
@@ -361,12 +374,12 @@ export function abrirElenco() {
   janela('Elenco desta história', el('p', { class: 'fraco' }, 'Cada personagem ganha um dublador. Toque para trocar.'), lista.length ? lista.map(([nome, p]) => { const nv = p.voz.startsWith('sys:') ? p.voz.slice(4).replace(/ Online.*| - .*/, '') : E.dublador(p.voz).nome
     return el('div', { class: 'papel' }, miniatura(obra, nome), el('div', {}, el('b', {}, nome), el('span', { class: 'fraco' }, 'voz de ' + nv)), el('div', { class: 'bt' }, el('button', { class: 'linha', 'aria-label': 'Ouvir ' + nome, onclick: () => ouvir(nome, p) }, 'Ouvir'), el('button', { class: 'cheio', onclick: () => estudio(nome) }, 'Trocar'))) }) : el('p', {}, 'O elenco aparece assim que a primeira página for lida.'))
 }
-async function ouvir(nome, p, texto) { const f = falas.find(x => x.quem === nome) || { texto: texto || 'Esta história precisa de coragem. Vamos juntos?', emocao: 'Natural', forca: .6 }; const x = { ...f, quem: nome, texto: f.texto.slice(0, 130) }; A.ligar(); if (p.voz.startsWith('sys:')) return dizerSistema(x, A.preparar(x, { ...p, voz: 'augusto' }, op), p.voz.slice(4)).catch(e => recado(e.message)); if (!A.estado.vozPronta) recado('Aquecendo o estúdio…', 8000); try { await A.dublar(A.preparar(x, p, op), x) } catch (e) { recado(e.message) } }
+async function ouvir(nome, p, texto) { const f = falas.find(x => x.quem === nome) || { texto: texto || 'Esta história precisa de coragem. Vamos juntos?', emocao: 'Natural', forca: .6 }; const x = { ...f, quem: nome, texto: f.texto.slice(0, 130) }; A.ligar(); if (p.voz.startsWith('sys:')) return dizerSistema(x, A.preparar(x, { ...p, voz: 'augusto' }, modoDaObra()), p.voz.slice(4)).catch(e => recado(e.message)); if (!A.estado.vozPronta) recado('Aquecendo o estúdio…', 8000); try { await A.dublar(A.preparar(x, p, modoDaObra()), x) } catch (e) { recado(e.message) } }
 export function estudio(nome) {
   const p = obra.elenco[nome], ef = { '': 'Nenhum', monstro: 'Monstro', abismo: 'Abismo', divino: 'Divino', armadura: 'Armadura', robo: 'Robô', radio: 'Rádio', titan: 'Trovão', rocha: 'Pedra', bruto: 'Brutamontes', velho: 'Voz trêmula' }
   const sv = vozesSistema()
   const desenhar = () => {
-    const card = (id, nm, desc) => el('div', { class: 'voz' + (p.voz === id ? ' on' : '') }, el('button', { class: 'ouvir', 'aria-label': 'Ouvir ' + nm, onclick: () => ouvir(nome, { ...p, voz: id }) }, icone('play')), el('button', { class: 'pega', onclick: async () => { p.voz = id; p.efeito = null; delete p.auto; if (nome === 'Narrador') localStorage.setItem('vozhq.narrador', id.startsWith('sys:') ? 'augusto' : id); await salvarObra(obra); desenhar(); ouvir(nome, p) } }, el('b', {}, nm), el('small', {}, desc)))
+    const card = (id, nm, desc) => el('div', { class: 'voz' + (p.voz === id ? ' on' : '') }, el('button', { class: 'ouvir', 'aria-label': 'Ouvir ' + nm, onclick: () => ouvir(nome, { ...p, voz: id }) }, icone('play')), el('button', { class: 'pega', onclick: async () => { p.voz = id; p.efeito = null; delete p.auto; if (nome === 'Narrador') localStorage.setItem(chaveNarrador(obra), id.startsWith('sys:') ? 'augusto' : id); await salvarObra(obra); desenhar(); ouvir(nome, p) } }, el('b', {}, nm), el('small', {}, desc)))
     const reg = (rot, k, min, max) => { const o = el('output', {}, pct(p[k] || 1) + '×'); return el('div', { class: 'regua' }, el('span', {}, rot), el('input', { type: 'range', min, max, step: .01, value: p[k] || 1, 'aria-label': rot, oninput: e => { p[k] = +e.target.value; o.textContent = pct(p[k]) + '×' }, onchange: () => { salvarObra(obra); ouvir(nome, p) } }), o) }
     const c = $('conteudo'), y = c.scrollTop
     const outros = Object.keys(obra.elenco).filter(x => x !== nome)

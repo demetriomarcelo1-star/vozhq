@@ -6,6 +6,7 @@ import * as L from './leitor.js'
 import * as A from './audio.js'
 import * as IA from './ia.js'
 import * as S from './saber.js'
+import * as DC from './diccao.js'
 import { VERSAO, NOVIDADES, GUIA, normal } from './guia.js'
 import { natural } from './arquivos.js'
 import { porPublicacao, publicada, porExtenso, faltando } from './cronologia.js'
@@ -149,6 +150,9 @@ export async function responder(texto) {
     return ensinar(m[1], m[2])
   }
   if (m = cru.match(/^["“]?(.{2,30}?)["”]? (?:se fala|se pronuncia|se lê|pronuncia-se|fala-se) ["“]?(.{2,40}?)["”]?[.!]?$/i)) { if (!/^como/i.test(m[1])) { const ps = L.minhasPronuncias().filter(p => p[0].toLowerCase() !== m[1].toLowerCase()); localStorage.setItem('vozhq.pron', JSON.stringify([[m[1], m[2]], ...ps])); L.recarregarPronuncias(); return { t: `Anotado. Vou falar ${m[1]} assim: “${m[2]}”.` } } }
+  if (m = cru.match(/^como (?:é que |que )?(?:se |você |eu )?(?:fala|falo|pronuncia|pronuncio|lê|diz|digo)(?: o nome| a palavra)?(?: d[oae])? ["“]?([\p{L}'’ .-]{2,40}?)["”]?[?!.]*$/iu)) { await L.prepararTexto(); return { t: `${m[1][0].toUpperCase() + m[1].slice(1)}. É assim que eu falo.`, op: [['Está errado, vou ensinar', () => acoes.dicionario(m[1])]] } }
+  if (/pronuncias?|diccao|fonemas?/.test(q) && /aprend|estud|sabe|melhor|duvida/.test(q)) return contarDiccao()
+  if (/fonemas?/.test(q)) { acoes.fonemas(); return { t: 'Abri o Guia dos fonemas.' } }
   if (/(?:que|quanto) (?:voce |tu )?(?:ja )?(?:aprendeu|sabe|lembra)|sua memoria/.test(q) && !/sobre|fazer|quem|d[oae] /.test(q)) return contar()
   if (m = q.match(/^(?:esquec[ae]|apagu?[ae] da memoria)(?: que| de| tudo)?\s*(.*)/)) { if (/tudo/.test(q)) return { t: 'Apago tudo o que você me ensinou e o que pesquisei? O que estudei nas revistas eu reaprendo sozinho.', op: [['Apagar o que ensinei', async () => { mem = { ...NOVA(), estudadas: mem.estudadas }; await guardar(); return { t: 'Pronto, memória limpa.' } }]] }; const f = mem.fatos.map(f => [parecido(f.q + ' ' + f.r, m[1]), f]).sort((a, b) => b[0] - a[0])[0]; if (f?.[0] > .3) { mem.fatos = mem.fatos.filter(x => x !== f[1]); await guardar(); return { t: `Esqueci: “${f[1].r}”.` } } return { t: 'Não achei isso na minha memória.' } }
   if (/^(?:oi|ola|e ai|bom dia|boa tarde|boa noite|opa)(?: |$)/.test(q) && q.length < 22) return { t: saudacao(), sug: sugestoes() }
@@ -213,6 +217,11 @@ async function resumir(o) {
 }
 function numeros() { const os = obrasDe().filter(o => !o.demo), l = os.filter(o => o.lido).length, a = os.filter(o => o.visto && !o.lido).length, top = [...gente].sort((a, b) => b[1].n - a[1].n)[0]; return { t: 'Sua coleção em números:', li: [pl(os.length, 'título', 'títulos') + ' em ' + pl(new Set(os.map(o => o.serie)).size, 'série', 'séries'), pl(l, 'lido', 'lidos') + ', ' + a + ' em andamento', pl(vistos.size, 'página estudada', 'páginas estudadas') + ' e ' + pl(docs.length, 'fala', 'falas'), top && `Quem mais fala: ${top[0]}`].filter(Boolean) } }
 function sugerir() { const os = porPublicacao(obrasDe().filter(o => !o.demo)), l = os.filter(o => o.visto && !o.lido).sort((a, b) => b.visto - a.visto)[0], u = os.filter(o => o.lido).sort((a, b) => b.visto - a.visto)[0], s = u && os.filter(o => o.serie === u.serie), p = s?.[s.indexOf(u) + 1], fav = {}; os.forEach(o => o.visto && (fav[o.serie] = (fav[o.serie] || 0) + 1)); const f = Object.entries(fav).sort((a, b) => b[1] - a[1])[0]?.[0], n = os.find(o => o.serie === f && !o.visto) || os.filter(o => !o.visto)[Math.random() * os.filter(o => !o.visto).length | 0], r = [...new Set([l, p, n].filter(Boolean))]; return r.length ? { t: l ? 'Eu começaria por onde você parou.' : 'Aposto nesta:', cs: r.slice(0, 3).map(o => cartaoObra(o)) } : { t: 'Sua estante ainda está vazia. Traga umas revistas e eu escolho.', op: [['Adicionar', () => acoes.adicionar()]] } }
+/** O que aprendeu de pronúncia lendo as revistas. */
+function contarDiccao() {
+  const a = DC.aprendidas(), d = DC.duvidas(); if (!a.length && !d.length) return { t: 'Ainda não estudei pronúncias. Abra uma revista: a cada página eu anoto os nomes difíceis e como dizer cada um.' }
+  return { t: `Lendo com você, aprendi a dizer ${pl(a.length, 'palavra difícil', 'palavras difíceis')}.` + (d.length ? ` Tenho dúvida em ${pl(d.length, 'outra', 'outras')}: ${d.slice(0, 4).map(x => x.w).join(', ')}.` : ''), li: a.slice(0, 6).map(x => `${x.w}: “${x.f}”`), op: [['Abrir o dicionário', () => acoes.dicionario()]] }
+}
 async function contar() { const n = Object.keys(mem.cliques).length, b = await S.carregar(mem.saber), w = Object.values(mem.saber); return { t: `Tenho ${b.e.length} artigos e ${b.f.length} fichas de personagens guardados` + (w.length ? `, e já pesquisei mais ${pl(w.length, 'assunto', 'assuntos')} (o último foi ${w.sort((a, c) => c.em - a.em)[0].n})` : '') + `. Estudei ${pl(vistos.size, 'página', 'páginas')} sozinho, conheço ${pl(gente.size, 'personagem', 'personagens')} e afinei ${pl(n, 'busca', 'buscas')} com as suas escolhas.` + (mem.fatos.length ? ' Você me ensinou:' : ' Você ainda não me ensinou nada: diga “aprenda que…”.'), fatos: mem.fatos } }
 async function comIA(p, fs) { const ctx = fs.map(({ d }) => `[${nomeObra(d.id)}, pág. ${d.p}] ${d.quem}: ${d.texto}`).join('\n'), t = await IA.conversar(`Você é o Bitoca, robozinho ajudante de um leitor de quadrinhos dublado. Responda em português do Brasil, em até 4 frases, sem inventar cenas. Títulos na estante: ${obrasDe().slice(0, 60).map(o => o.titulo).join('; ')}.\nTrechos lidos:\n${ctx || 'nenhum'}\nTópicos do guia: ${GUIA.map(g => g.t + ': ' + g.p).join(' | ').slice(0, 6000)}\n\nPergunta: ${p}`); return { t, op: [['Guardar resposta', () => ensinar(p, t)]], cs: fs.length ? cenas(fs.slice(0, 2), p).cs : null } }
 
@@ -242,7 +251,7 @@ let vezVoz = 0
 export function calar() { vezVoz++; $('caraBitoca').classList.remove('falando'); if (!L.depurar().tocando) A.parar() }
 export async function falar(r) {
   L.parar(); calar(); const eu = vezVoz, fs = trechos(paraOuvir(r)).slice(0, 14).map(texto => ({ texto, quem: 'Bitoca', emocao: /!$/.test(texto) && texto.length < 90 ? 'Alegria' : /\?$/.test(texto) ? 'Dúvida' : 'Natural', forca: .45 }))
-  if (!fs.length) return; A.ligar(); await L.prepararTexto(); const pr = fs.map(f => A.preparar(f, { voz: vozDele() }, { ...op, atuacao: 1 })); $('caraBitoca').classList.add('falando')
+  if (!fs.length) return; A.ligar(); await L.prepararTexto(); const pr = fs.map(f => A.preparar(f, { voz: vozDele() }, { ...op, atuacao: 1, leitura: 'bitoca' })); $('caraBitoca').classList.add('falando')
   try { for (let k = 0; k < fs.length; k++) { const g = pr[k].gravar(0); if (pr[k + 1]) g.then(() => pr[k + 1].gravar(0)).catch(() => {}); await g; if (eu !== vezVoz || !await A.dublar(pr[k], fs[k])) break; if (k + 1 < fs.length) await new Promise(ok => setTimeout(ok, 210)); if (eu !== vezVoz) break } }
   catch (e) { console.warn('voz do Bitoca', e); const v = window.speechSynthesis?.getVoices().find(v => /^pt/i.test(v.lang)); if (v && eu === vezVoz) { const u = new SpeechSynthesisUtterance(paraOuvir(r)); u.voice = v; u.lang = v.lang; u.volume = Math.min(1, op.volume ?? 1); speechSynthesis.speak(u) } else recado('A voz ainda está sendo preparada. Toque em Ouvir daqui a pouco.') }
   if (eu === vezVoz) $('caraBitoca').classList.remove('falando')
