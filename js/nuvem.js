@@ -19,25 +19,30 @@ export const enderecoDeVolta = volta
 export function entrar(clientId, calado) {
   if (clientId) gravar({ clientId: clientId.trim() }); if (!/^[\w-]+\.apps\.googleusercontent\.com$/.test(cliente())) throw Error('Falta o código do Google (termina em .apps.googleusercontent.com)')
   const estado = [...crypto.getRandomValues(new Uint8Array(12))].map(x => x.toString(16).padStart(2, '0')).join(''); sessionStorage.setItem('vozhq.estado', estado); gravar({ tentou: Date.now() })
-  location.assign('https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({ client_id: cliente(), redirect_uri: volta(), response_type: 'token', scope: ESCOPO, state: estado, include_granted_scopes: 'false', ...(calado ? { prompt: 'none' } : {}) }))
+  location.assign('https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({ client_id: cliente(), redirect_uri: volta(), response_type: 'token', scope: ESCOPO, state: estado, include_granted_scopes: 'false', ...(calado ? { prompt: 'none', ...(cfg.conta ? { login_hint: cfg.conta } : {}) } : {}) }))
 }
-export function sair() { const t = cfg.token; gravar({ ligada: false, token: '', ate: 0 }); if (t) fetch('https://oauth2.googleapis.com/revoke?token=' + encodeURIComponent(t), { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }).catch(() => {}) }
+export function sair() { const t = cfg.token; gravar({ ligada: false, token: '', ate: 0, conta: '', pendente: false }); if (t) fetch('https://oauth2.googleapis.com/revoke?token=' + encodeURIComponent(t), { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }).catch(() => {}) }
 /** Lê a resposta do Google que volta no endereço da página. */
 export function receber() {
   if (!/[#&](access_token|error)=/.test(location.hash)) return false
   const p = new URLSearchParams(location.hash.slice(1)), certo = p.get('state') && p.get('state') === sessionStorage.getItem('vozhq.estado'); sessionStorage.removeItem('vozhq.estado'); history.replaceState(null, '', volta()); if (!certo) return false
-  if (p.get('error')) { gravar({ token: '', ate: 0 }); if (p.get('error') !== 'interaction_required' && p.get('error') !== 'login_required') recado('O Google não liberou o acesso', 6000); return false }
+  if (p.get('error')) { gravar({ token: '', ate: 0, negado: true }); if (p.get('error') !== 'interaction_required' && p.get('error') !== 'login_required') recado('O Google não liberou o acesso', 6000); return false }
   if (!(p.get('scope') || '').includes('drive.file')) { recado('Marque a permissão do Google Drive para ligar a nuvem', 7000); return false }
-  const nova = !cfg.ligada; gravar({ ligada: true, token: p.get('access_token'), ate: Date.now() + (+p.get('expires_in') || 3600) * 1000, ...(modo() === 'aparelho' ? { modo: 'ambos' } : {}) }); return nova ? 'nova' : 'ok'
+  const nova = !cfg.ligada; gravar({ ligada: true, negado: false, token: p.get('access_token'), ate: Date.now() + (+p.get('expires_in') || 3600) * 1000, ...(modo() === 'aparelho' ? { modo: 'ambos' } : {}) }); return nova ? 'nova' : 'ok'
 }
 /** A autorização do Google dura uma hora; ao abrir o app, renova sem perguntar. */
 export function renovar() { if (cfg.ligada && !valida() && navigator.onLine && cliente() && Date.now() - (cfg.tentou || 0) > 90000 && !location.hash) { entrar('', true); return true } return false }
+const vencendo = () => (cfg.ate || 0) < Date.now() + 300000
+/** Envios longos passam da hora de autorização: renova sem perguntar e o envio continua do ponto em que estava. */
+function renovarNoMeio() { if (!cfg.pendente || cfg.negado || !vencendo() || !navigator.onLine || Date.now() - (cfg.tentou || 0) < 90000) return false; entrar('', true); return true }
+/** Chamada de tempos em tempos: retoma o envio que parou por falta de internet ou de autorização. */
+export function retomar(h) { if (!cfg.ligada || !cfg.pendente || modo() === 'aparelho' || ocupada) return; if (h.livre() && renovarNoMeio()) return; if (pronta()) sincronizar(h) }
 export const pronta = () => ligada() && valida() && navigator.onLine
 
 async function pedir(url, o = {}) {
   if (!valida()) throw Object.assign(Error('Entre de novo na nuvem'), { login: true })
   for (let k = 0; ; k++) {
-    const r = await fetch(url, { ...o, headers: { ...o.headers, Authorization: 'Bearer ' + cfg.token } }); if (r.ok || r.status === 308) return r
+    let r; try { r = await fetch(url, { ...o, headers: { ...o.headers, Authorization: 'Bearer ' + cfg.token } }) } catch { if (k < 4) { await new Promise(s => setTimeout(s, 1000 * 2 ** k)); continue } throw Object.assign(Error('A internet caiu. O envio continua quando ela voltar.'), { rede: true }) } if (r.ok || r.status === 308) return r
     if (r.status === 401) { gravar({ ate: 0 }); throw Object.assign(Error('Entre de novo na nuvem'), { login: true }) }
     const m = (await r.json().catch(() => ({}))).error; if (/storageQuota/.test(JSON.stringify(m || ''))) throw Object.assign(Error('O Google Drive está cheio'), { cheio: true })
     if ((r.status === 429 || r.status >= 500 || /rateLimit/i.test(JSON.stringify(m || ''))) && k < 4) { await new Promise(s => setTimeout(s, 800 * 2 ** k)); continue } throw Error('Google Drive: ' + (m?.message || r.status))
@@ -62,6 +67,7 @@ let ocupada = null, denovo = false
 export function sincronizar(h) {
   if (!pronta() || modo() === 'aparelho') return Promise.resolve(false); if (ocupada) { denovo = true; return ocupada }
   return ocupada = (async () => {
+    gravar({ pendente: true }); if (!cfg.conta) gravar({ conta: (await js('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)').catch(() => ({}))).user?.emailAddress || '' })
     h.avisar('Conferindo a nuvem'); const arquivos = await lista(), est = arquivos.find(f => f.appProperties?.vozhq === 'estante'), mapa = new Map(arquivos.filter(f => f.appProperties?.vozhq === 'obra').map(f => [f.appProperties.obra, f])), capas = new Map(arquivos.filter(f => f.appProperties?.vozhq === 'capa').map(f => [f.appProperties.obra, f]))
     const nuvem = est ? JSON.parse(await (await baixar(est.id)).text()) : { obras: [], fora: {} }, fora = { ...nuvem.fora, ...(await banco.ler('geral', 'foraNuvem') || {}) }, meus = new Map(h.obras().filter(o => !o.demo).map(o => [o.id, o]))
     for (const r of nuvem.obras) { // de lá para cá
@@ -74,14 +80,14 @@ export function sincronizar(h) {
     for (const [id, q] of Object.entries(fora)) if (mapa.has(id) && !meus.has(id)) { for (const f of [mapa.get(id), capas.get(id)]) if (f) await pedir(`${API}/${f.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: '{"trashed":true}' }); mapa.delete(id) }
     let estId = est?.id; const falta = [...meus.values()].filter(o => !mapa.has(o.id) && !o.so); let k = 0
     for (const o of falta) { // daqui para lá
-      k++; const f = await h.arquivoDe(o).catch(() => null); if (!f) continue; const rot = `Enviando ${k} de ${falta.length}: ${o.titulo}`; h.avisar(rot); const id = await enviar(f, o.arquivo || o.titulo, { vozhq: 'obra', obra: o.id }, null, p => h.avisar(rot + ' · ' + Math.round(p * 100) + '%')); mapa.set(o.id, { id }); const c = await banco.ler('capas', o.id); if (c) await enviar(c, 'capa.jpg', { vozhq: 'capa', obra: o.id }); await estante()
+      if (h.livre() && renovarNoMeio()) return false; k++; const f = await h.arquivoDe(o).catch(() => null); if (!f) continue; const rot = `Enviando ${k} de ${falta.length}: ${o.titulo}`; h.avisar(rot); const id = await enviar(f, o.arquivo || o.titulo, { vozhq: 'obra', obra: o.id }, null, p => h.avisar(rot + ' · ' + Math.round(p * 100) + '%')); mapa.set(o.id, { id }); const c = await banco.ler('capas', o.id); if (c) await enviar(c, 'capa.jpg', { vozhq: 'capa', obra: o.id }); await estante()
     }
     for (const [id, o] of meus) if (mapa.has(id) && !capas.has(id) && !falta.includes(o)) { const c = await banco.ler('capas', id); if (c) await enviar(c, 'capa.jpg', { vozhq: 'capa', obra: id }) }
     async function estante() { const v = h.obras().filter(o => !o.demo && mapa.has(o.id)).map(publico), b = new Blob([JSON.stringify({ v: 1, em: Date.now(), obras: v, fora, extra: await h.extra() })], { type: 'application/json' }); estId = await enviar(b, 'estante.json', { vozhq: 'estante' }, estId) || estId }
     await estante(); await banco.salvar('geral', 'naNuvem', Object.fromEntries([...mapa].map(([k, f]) => [k, f.id])))
     if (modo() === 'nuvem') for (const [id, o] of meus) if (mapa.has(id) && !o.caminho && await banco.ler('arquivos', id) && (Date.now() - (o.visto || 0) > 6048e5)) { await banco.apagar('arquivos', id); o.so = true; await h.salvar(o) } // libera espaço do que não foi aberto na última semana
-    gravar({ ultima: Date.now() }); return true
-  })().catch(e => { console.warn('nuvem', e); recado(e.message, 6000); return false }).finally(() => { ocupada = null; h.avisar(''); h.desenhar(); if (denovo) { denovo = false; sincronizar(h) } })
+    gravar({ ultima: Date.now(), pendente: false }); return true
+  })().catch(e => { console.warn('nuvem', e); if (!e.login && !e.rede) gravar({ pendente: false }); if (!e.login || cfg.negado) recado(e.message, 6000); return false }).finally(() => { ocupada = null; h.avisar(''); h.desenhar(); if (denovo) { denovo = false; sincronizar(h) } })
 }
 /** Busca na nuvem o arquivo de uma obra que não está neste aparelho e guarda para ler offline. */
 export async function trazer(o) { const m = await banco.ler('geral', 'naNuvem') || {}; let id = m[o.id]; if (!id) id = (await lista()).find(f => f.appProperties?.obra === o.id && f.appProperties.vozhq === 'obra')?.id; if (!id) throw Error('Este arquivo não está na nuvem'); const b = await baixar(id); await banco.salvar('arquivos', o.id, b); return b }

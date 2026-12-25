@@ -1,7 +1,8 @@
 // VozHQ · Fonte única da versão, das novidades e da ajuda.
 // O guia e o Bitoca leem daqui: ao lançar uma versão, mude VERSAO, some um item em NOVIDADES e marque os tópicos novos com "desde".
-export const VERSAO = '3.2.1'
+export const VERSAO = '3.2.2'
 export const NOVIDADES = [
+  { v: '3.2.2', t: 'Envio longo sem parar', data: '25/12/2026', itens: ['O envio para a nuvem renova a autorização sozinho e continua de onde estava', 'Se a internet cair, o envio volta quando ela voltar', 'A Mulher Invisível é reconhecida mesmo desenhada só com pontilhado, e fala com voz de mulher'] },
   { v: '3.2.1', t: 'Nuvem ligada', data: '25/12/2026', itens: ['A nuvem já vem pronta: é só entrar com a conta do Google, sem colar código', 'Revistas, página, elenco e o que o Bitoca aprendeu acompanham você em outros aparelhos'] },
   { v: '3.2.0', t: 'Cada um com a sua voz', data: '24/12/2026', itens: ['O app olha o desenho e as palavras para separar homem, mulher, criança, adolescente e idoso', 'Thor, Hulk e Coisa ganharam vozes de gigante, cada um com a sua', 'Dez vozes novas, entre elas brutamontes, homem delicado, guerreira e velhinhos', 'Acha melhor o rosto de quem fala e confunde menos os personagens', 'Leitura corrigida: palavras grudadas, U lido como L, Ç lido como G e o É que sumia', 'Revistas já lidas são relidas uma vez com as melhorias; o que você corrigiu fica'] },
   { v: '3.1.0', t: 'Bitoca autodidata', data: '24/12/2026', itens: ['Bitoca conversa sobre heróis e vilões da Marvel e da DC, filmes, sagas e autores', 'Biblioteca de personagens guardada no app, que funciona sem internet', 'O que ele não sabe, pesquisa na Wikipédia, mostra a fonte e guarda', 'Entende perguntas em sequência, como “Quem é Thor?” e depois “Quem criou?”', 'Comandos por conversa: virar página, achar repetidas, ver partes que faltam', 'Aprende com “Não era isso” e com o que você ensina'] },

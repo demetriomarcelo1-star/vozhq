@@ -188,6 +188,12 @@ export function atribuir(falas, memoria, extras = [], titulo = '') {
   memoria.cita = [...cita]
   const alheios = new Set(); for (const f of falas) if (f.tipo === 'nuvem' && !f.narra) for (const m of f.texto.matchAll(/(?<!\p{L})(?:o|a|do|da|ao|no|na|pelo|pela|como|contra|derrotar) (?:dr\.? |doutor |senhor )?(\p{Lu}[\p{L}-]+(?: \p{Lu}[\p{L}-]+)?)/giu)) for (const n of citados(m[1])) alheios.add(n) // quem pensa não fala de si em terceira pessoa
   for (const f of falas) if (!f.narra && !f.travado) { f.visto = olharRosto(f, cita, alheios); if (f.visto && !f.quem && f.visto.p > (f.tipo === 'nuvem' ? .85 : .7)) { f.quem = f.visto.nome; f.certeza = .55 + .35 * f.visto.p } }
+  // 2c. corpo só de pontilhado: é a Mulher Invisível, e ela não tem rosto para reconhecer
+  if (cita.has('Mulher Invisível')) {
+    const some = falas.filter(f => !f.narra && !f.travado && f.tracinhos?.n >= 10 && !f.chama?.includes('Mulher Invisível') && f.certeza < .93 && f.genero !== 'm' && !(f.visto && f.visto.nome !== 'Mulher Invisível' && f.visto.p > .7))
+    for (const f of some) { f.quem = 'Mulher Invisível'; f.certeza = .88; f.foco = f.tracinhos.foco; f.lado = f.tracinhos.lado; f.visual = null; f.rosto = null; f.visto = null }
+    if (some.length) for (const f of falas) if (!f.narra && !f.travado && !f.quem && f.genero === 'f' && !f.chama?.includes('Mulher Invisível') && !(f.rosto?.vazio < .1 && f.rosto.mulher > .8)) { f.quem = 'Mulher Invisível'; f.certeza = .6; f.visual = null }
+  }
   const longe = (f, g) => f.foco && g.foco && f.lado && Math.hypot(f.foco[0] - g.foco[0], (f.foco[1] - g.foco[1]) * 1.5) > Math.max(f.lado, g.lado || 0) * .75
   falas.forEach((f, i) => falas.slice(i + 1).forEach(g => { if (f.narra || g.narra || !f.visto || !g.visto || f.visto.nome !== g.visto.nome || String(f.quadro) !== String(g.quadro) || !longe(f, g)) return; const x = f.visto.p < g.visto.p ? f : g; if (x.certeza < .93) { if (x.quem === x.visto.nome) { x.quem = ''; x.certeza = 0 } x.visto = null } }))
   // 3. diálogo dentro do quadro: quem é chamado costuma ser quem fala antes/depois

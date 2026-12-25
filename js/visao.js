@@ -384,6 +384,27 @@ function bolhas(p, cx, h, areas) {
   return melhor
 }
 /**
+ * Figura invisível: desenhada só com tracinhos escuros soltos sobre branco (Mulher Invisível).
+ * Conta os tracinhos isolados junto da ponta do balão, fora dos textos.
+ */
+export function pontilhado(img, b, q, textos) {
+  const { data, width: W, height: H } = img, u = Math.max(6, b.altura * H), cx = b.forma.rabicho[0] * W + b.forma.dir[0] * 3 * u, cy = b.forma.rabicho[1] * H + b.forma.dir[1] * 3 * u, l = 5 * u
+  const x0 = Math.max(0, q[0] * W, cx - l) | 0, y0 = Math.max(0, q[1] * H, cy - l) | 0, x1 = Math.min(W, q[2] * W, cx + l) | 0, y1 = Math.min(H, q[3] * H, cy + l) | 0, w = x1 - x0, h = y1 - y0; if (w < 3 * u || h < 3 * u) return { n: 0, branco: 0 }
+  const luz = new Uint8Array(w * h); let br = 0
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const k = ((y + y0) * W + x + x0) * 4, m = Math.min(data[k], data[k + 1], data[k + 2]), M = Math.max(data[k], data[k + 1], data[k + 2]); luz[y * w + x] = m > 190 ? 2 : M < 150 ? 1 : 0; if (m > 190) br++ }
+  for (const c of textos) for (let y = Math.max(0, c[1] * H - y0 | 0); y < Math.min(h, c[3] * H - y0); y++) for (let x = Math.max(0, c[0] * W - x0 | 0); x < Math.min(w, c[2] * W - x0); x++) luz[y * w + x] = 0
+  const vis = new Uint8Array(w * h); let n = 0
+  for (let i = 0; i < w * h; i++) {
+    if (luz[i] !== 1 || vis[i]) continue
+    const f = [i]; vis[i] = 1; let a = w, z = 0, t = h, d = 0
+    for (let j = 0; j < f.length; j++) { const x = f[j] % w, y = f[j] / w | 0; if (x < a) a = x; if (x > z) z = x; if (y < t) t = y; if (y > d) d = y; for (let dy = -1; dy < 2; dy++) for (let dx = -1; dx < 2; dx++) { const X = x + dx, Y = y + dy; if (X < 0 || Y < 0 || X >= w || Y >= h) continue; const k = Y * w + X; if (luz[k] === 1 && !vis[k]) { vis[k] = 1; f.push(k) } } }
+    const g = Math.max(z - a, d - t) + 1; if (g > u * .8 || g < u * .2 || a < 2 || t < 2 || z > w - 3 || d > h - 3) continue
+    let bom = 0, tot = 0; for (let x = a - 2; x <= z + 2; x++) for (const y of [t - 2, d + 2]) { tot++; if (luz[y * w + x] === 2) bom++ } for (let y = t - 1; y <= d + 1; y++) for (const x of [a - 2, z + 2]) { tot++; if (luz[y * w + x] === 2) bom++ }
+    if (bom > tot * .9) n++
+  }
+  return { n, branco: br / (w * h), foco: [cx / W, cy / H], lado: 10 * u / W }
+}
+/**
  * Procura quem fala no rumo do rabicho: três distâncias, dois enquadramentos, medidos pelo tamanho da letra
  * (que acompanha o dos rostos). Fica o recorte em que mais claramente há alguém. Os textos são cobertos.
  */
@@ -479,5 +500,6 @@ export async function lerPagina(img, motor, { manga = false, aviso = () => {} } 
     aqui.forEach(b => { const a = assinatura(p, b.forma, b.caixa, c, areas); saida.push({ ...b, quadro: c, visual: a?.v || null, foco: a?.foco || null }) })
   }
   if (motor.reconhecerRosto) { aviso('Reconhecendo personagens'); const textos = baloes.map(b => b.caixa); for (const b of saida) if (b.forma.rabicho && !['legenda', 'solto', 'titulo'].includes(b.forma.tipo)) try { b.rosto = await olhar(img, b, b.quadro, motor, textos); if (b.rosto.vazio < .5) { const a = assinatura(p, b.forma, b.caixa, b.quadro, areas, b.rosto.alvo); b.foco = b.rosto.alvo.slice(0, 2); b.lado = b.rosto.alvo[2]; if (a) b.visual = a.v } } catch (e) { console.warn('rosto', e) } }
+  for (const b of saida) if (b.forma.rabicho && !['legenda', 'solto', 'titulo'].includes(b.forma.tipo)) b.tracinhos = pontilhado(img, b, b.quadro, baloes.map(x => x.caixa))
   return { baloes: saida, quadros: ordemQ.filter(q => q.j >= 0).map(q => q.c) }
 }

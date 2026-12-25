@@ -8,7 +8,7 @@ import * as A from './audio.js'
 import * as IA from './ia.js'
 import { abrir as abrirArquivo, prosa, paragrafosPdf } from './arquivos.js'
 
-const VERSAO_ROTEIRO = 2
+const VERSAO_ROTEIRO = 3
 let obra = null, doc = null, falas = [], quadros = [], n = 1, i = 0, tocando = false, vez = 0, aoSair = () => {}
 export const atual = () => obra
 const arte = $('arte'), folha = $('folha'), palco = $('palco'), leitor = $('leitor')
@@ -74,10 +74,10 @@ async function criarRoteiro(o, d, p, aviso, lona) {
       falas = r.baloes.map(b => {
         let texto = T.limparOCR(b.texto, b.conf); if (graf.size) texto = texto.replace(/[\p{L}\d]+/gu, w => graf.get(w.toLowerCase()) || w)
         const lc = b.linhasCaixa || [], tam = b.altura / hm, soTitulo = tam > 1.9 && b.caixa[1] < .42 && texto.length > 5 && texto.length < 90
-        return { texto, conf: b.conf, caixa: b.forma.caixa && b.forma.tipo !== 'solto' ? b.forma.caixa : b.caixa, texto0: b.caixa, linhas: lc, quadro: b.quadro, noQuadro: r.quadros.length > 1 && b.forma.sat !== undefined && b.dentro, tipo: soTitulo ? 'titulo' : b.forma.tipo, sat: b.forma.sat, claro: b.forma.claro, rabicho: b.forma.rabicho, visual: b.visual, foco: b.foco, rosto: b.rosto, lado: b.lado, tamanho: tam }
+        return { texto, conf: b.conf, caixa: b.forma.caixa && b.forma.tipo !== 'solto' ? b.forma.caixa : b.caixa, texto0: b.caixa, linhas: lc, quadro: b.quadro, noQuadro: r.quadros.length > 1 && b.forma.sat !== undefined && b.dentro, tipo: soTitulo ? 'titulo' : b.forma.tipo, sat: b.forma.sat, claro: b.forma.claro, rabicho: b.forma.rabicho, visual: b.visual, foco: b.foco, rosto: b.rosto, lado: b.lado, tracinhos: b.tracinhos, tamanho: tam }
       }).filter(f => !T.ehLixo(f.texto, f.conf) && !(f.tamanho > 2.2 && f.tipo === 'solto' && f.texto.length < 14)) // onomatopeias desenhadas
       if (!falas.some(f => ['balao', 'nuvem', 'grito', 'legenda'].includes(f.tipo) && f.texto.split(' ').length > 3)) falas = falas.filter(f => f.conf > .9 && (f.texto.match(/[\p{L}]{3,}/gu) || []).length > 1 && (f.texto.match(/\p{L}+/gu) || []).every(w => T.conhecida(w))) // capas: só título legível
-      T.juntarPartidas(falas); D.atribuir(falas, o.memoria, extras, o.titulo + ' ' + (o.serie || '')); for (const f of falas) delete f.rosto
+      T.juntarPartidas(falas); D.atribuir(falas, o.memoria, extras, o.titulo + ' ' + (o.serie || '')); for (const f of falas) { delete f.rosto; delete f.tracinhos }
       for (const [de, para] of o.memoria.fusoes || []) if (o.elenco[de]) await trocarNome(de, para, o); o.memoria.fusoes = []; feito = 'ocr'; T.registrarNomes(falas.map(f => f.quem).filter(q => !/^(Voz \d+|Narrador)$/.test(q)))
       for (const f of falas) f.texto = T.nomear(f.texto)
       if (falas.length > 4 && falas.filter(f => f.tipo === 'solto').length > falas.length * .8 && falas.reduce((s, f) => s + f.texto.length, 0) > 900) for (const f of falas) if (f.certeza < .8) { f.quem = 'Narrador'; f.certeza = .7 } // página de prosa digitalizada

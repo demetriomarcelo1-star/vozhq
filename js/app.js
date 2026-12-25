@@ -188,7 +188,8 @@ function adicionar() {
 }
 
 // ───────── nuvem ─────────
-const elo = { obras: () => obras, arquivoDe, repetida, avisar: s => { if (!importando) $('aviso').textContent = s; $('rede').dataset.nuvem = s ? '1' : '' }, desenhar: () => { if (!L.atual()) desenhar() },
+let mexeu = Date.now(); for (const t of ['pointerdown', 'keydown', 'wheel', 'touchmove']) addEventListener(t, () => mexeu = Date.now(), { passive: true })
+const elo = { livre: () => !L.atual() && !importando && !$('janela').open && $('bitoca').hidden && Date.now() - mexeu > 10000, obras: () => obras, arquivoDe, repetida, avisar: s => { if (!importando) $('aviso').textContent = s; $('rede').dataset.nuvem = s ? '1' : '' }, desenhar: () => { if (!L.atual()) desenhar() },
   salvar: async (o, nova) => { if (nova) obras.push(o); await banco.salvar('obras', o.id, (({ sumiu, ...c }) => c)(o)) },
   extra: async () => ({ pron: L.minhasPronuncias(), bitoca: B.memoria(), narrador: localStorage.getItem('vozhq.narrador') }), receberExtra: async x => { localStorage.setItem('vozhq.pron', JSON.stringify([...new Map([...(x.pron || []), ...L.minhasPronuncias()])])); L.recarregarPronuncias(); await B.restaurar(x.bitoca) } }
 let tn; const nuvemLogo = (ms = 2500) => { if (!N.pronta()) return; clearTimeout(tn); tn = setTimeout(() => N.sincronizar(elo), ms) }
@@ -300,7 +301,7 @@ const voltou = N.receber(), saindo = !voltou && N.renovar()
 await carregar(); rede()
 await B.iniciar({ obras: () => obras, capa: capaDe, abrir: (o, p, j) => abrirObra(o, p === undefined || !p, p, j), buscar: t => { if (L.atual()) L.sairLeitor(); $('busca').value = t; desenhar() }, estudarColecao, ...ACOES })
 setTimeout(() => B.estudar(), 4000); if (nativoPc) lerPastaPc().then(() => nuvemLogo(500)); else nuvemLogo(500)
-setTimeout(datar, 6000)
+setTimeout(datar, 6000); setInterval(() => { N.retomar(elo); rede() }, 15000)
 addEventListener('visibilitychange', () => nuvemLogo(document.hidden ? 0 : 1500)); addEventListener('online', () => nuvemLogo())
 if (voltou === 'nova') recado('Nuvem ligada. Sua estante está sendo enviada.', 6000)
 if (navigator.serviceWorker && !nativoPc && !window.crossOriginIsolated && !sessionStorage.getItem('vozhq.recarga')) navigator.serviceWorker.addEventListener('controllerchange', () => { if (L.atual() || importando) return; sessionStorage.setItem('vozhq.recarga', '1'); location.reload() })
