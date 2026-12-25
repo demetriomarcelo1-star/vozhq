@@ -1,7 +1,8 @@
 // VozHQ · Fonte única da versão, das novidades e da ajuda.
 // O guia e o Bitoca leem daqui: ao lançar uma versão, mude VERSAO, some um item em NOVIDADES e marque os tópicos novos com "desde".
-export const VERSAO = '4.3.0'
+export const VERSAO = '4.3.1'
 export const NOVIDADES = [
+  { v: '4.3.1', t: 'Estante da nuvem mais rápida e com andamento', data: '25/12/2026', itens: ['Ao trazer a estante, a tela mostra cada etapa e avisa se algo falhar', 'As revistas aparecem assim que a lista chega; as capas vêm logo depois, seis por vez', 'Se a conta não tiver revistas na nuvem, o app diz qual conta você usou'] },
   { v: '4.3.0', t: 'Sua estante no app de Android', data: '25/12/2026', itens: ['O APK agora entra na sua conta do Google e traz a sua estante inteira', 'Botão “Guardar tudo neste aparelho”, para ler sem internet', '“Meus aparelhos”: confirme que é você e envie o app para outro celular ou tablet', 'Quem não tem estante na nuvem começa com o app vazio'] },
   { v: '4.2.2', t: 'Atualização em um toque no Android', data: '25/12/2026', itens: ['Se você tocou em Atualizar no celular ou no tablet e está lendo isto, funcionou', 'Um arquivo só serve no celular e no tablet'] },
   { v: '4.2.1', t: 'APK novo para celular e tablet', data: '25/12/2026', itens: ['App de Android atualizado, para celular e tablet', 'No app de Android, a próxima frase também é gravada antes, sem espera', 'No app de Android, o botão Atualizar troca a versão com um toque, sem baixar outro APK'] },

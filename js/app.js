@@ -247,27 +247,56 @@ async function guardarTudo() {
   try {
     for (const o of l) { k++; if (!obras.includes(o) || !o.so) continue; if (!N.pronta()) throw Error(navigator.onLine ? 'A autorização do Google venceu' : 'Sem internet'); av.textContent = `Guardando ${k} de ${l.length}: ${o.titulo}`; await N.trazer(o); delete o.so; await L.salvarObra(o); if (!L.atual()) desenhar() }
     recado('Pronto. A estante inteira está neste aparelho e abre sem internet.', 6000)
-  } catch (e) { const f = soNuvem().length; if (/venceu|de novo/.test(e.message) && N.podeEntrar) janela('Continuar guardando', el('p', {}, `Já guardei ${l.length - f} de ${l.length}. A autorização do Google dura uma hora; entre de novo para continuar de onde parou.`), el('div', { class: 'pe' }, el('button', { class: 'cheio', onclick: () => { localStorage.setItem('vozhq.guardar', '1'); N.entrar() } }, 'Entrar e continuar'))); else recado(`Parei: ${e.message}. Faltam ${f}. Toque em Nuvem para continuar.`, 8000) }
+  } catch (e) { const f = soNuvem().length; if (/venceu|de novo/.test(e.message) && N.podeEntrar) janela('Continuar guardando', el('p', {}, `Já guardei ${l.length - f} de ${l.length}. A autorização do Google dura uma hora; entre de novo para continuar de onde parou.`), el('div', { class: 'pe' }, el('button', { class: 'cheio', onclick: () => { localStorage.setItem('vozhq.guardar', '1'); entrarGoogle() } }, 'Entrar e continuar'))); else recado(`Parei: ${e.message}. Faltam ${f}. Toque em Nuvem para continuar.`, 8000) }
   finally { guardando = false; av.textContent = ''; if (!L.atual()) desenhar() }
 }
-/** Android: a conta foi confirmada no Chrome e a resposta voltou para o app. */
-window.voltaNuvem = async h => {
-  const r = N.receber(h); if (!r) return; fechar(); rede(); desenhar(); recado('Conta confirmada. Trazendo a sua estante…', 8000)
-  await N.sincronizar(elo); rede(); if (localStorage.getItem('vozhq.guardar')) { localStorage.removeItem('vozhq.guardar'); return guardarTudo() }
-  if (localStorage.getItem('vozhq.aparelhos')) { localStorage.removeItem('vozhq.aparelhos'); return aparelhos() }
-  const l = soNuvem(); if (l.length && r === 'nova') janela('Sua estante chegou', el('p', {}, `${l.length === 1 ? 'Veio 1 título' : `Vieram ${l.length} títulos`} da sua nuvem. Quer guardar tudo neste aparelho para ler sem internet?`), el('p', { class: 'fraco' }, `São ${peso(l)}. Use o Wi-Fi e deixe o app aberto.`), el('div', { class: 'pe' }, el('button', { class: 'cheio', onclick: () => { fechar(); guardarTudo() } }, 'Guardar tudo'), el('button', { class: 'linha', onclick: fechar }, 'Baixar só quando abrir')))
+// ───────── Android: entrar pelo Chrome, com cada etapa na tela ─────────
+let espGoogle = null
+const andando = (t, d, ...x) => janela('Sua estante', el('div', { class: 'andando', role: 'status' }, el('i'), el('div', {}, el('b', {}, t), el('span', { id: 'andaDet' }, d))), ...x)
+const parou = (t, d, ...bt) => janela('Sua estante', el('p', {}, el('b', {}, t)), el('p', {}, d), el('div', { class: 'pe' }, ...bt))
+const deNovo = () => el('button', { class: 'cheio', onclick: () => entrarGoogle() }, 'Tentar de novo')
+/** No site, o navegador vai e volta sozinho. No app, o Chrome abre por cima e a resposta chega em voltaNuvem. */
+function entrarGoogle(id) {
+  let url; try { url = N.entrar(id) } catch (e) { return recado(e.message, 6000) } if (!window.VozNativa) return
+  clearInterval(espGoogle); let saiu = false, fora = 0, dentro = 0
+  const copiar = () => el('button', { class: 'linha', onclick: () => navigator.clipboard.writeText(url).then(() => recado('Endereço copiado. Cole no Chrome.', 6000), () => recado('Não consegui copiar')) }, 'Copiar o endereço')
+  andando('Abrindo o Google no Chrome', 'Entre com a sua conta e toque em “Voltar para o VozHQ”.')
+  // o Android pode congelar o relógio do app enquanto o Chrome está na frente: a saída é percebida pelo evento
+  document.addEventListener('visibilitychange', () => { saiu = true; dentro = 0 }, { once: true })
+  espGoogle = setInterval(() => {
+    if (document.hidden) { saiu = true; dentro = 0; return } if (saiu) dentro++; else fora++
+    if (saiu && dentro === 2) andando('Esperando a resposta do Google', 'Só um instante…')
+    if (saiu && dentro === 8) { clearInterval(espGoogle); parou('O Google não confirmou a conta', 'Você voltou sem terminar, ou a resposta se perdeu. Se o Chrome ainda mostra “Voltar para o VozHQ”, toque lá. Se não, tente de novo.', deNovo(), copiar()) }
+    if (!saiu && fora === 8) { clearInterval(espGoogle); parou('O Chrome não abriu', 'Tente de novo. Se continuar, copie o endereço, cole no Chrome deste aparelho e entre com a sua conta.', deNovo(), copiar()) }
+  }, 1000)
 }
+/** A conta foi confirmada no Chrome e a resposta voltou para o app. */
+window.voltaNuvem = async h => {
+  clearInterval(espGoogle); const r = N.receber(h); if (!r) return parou('O Google não liberou o acesso', /error=/.test(h) ? 'A entrada foi cancelada ou recusada.' : 'Marque a permissão do Google Drive quando ele perguntar, e use a tentativa mais recente.', deNovo())
+  rede(); andando('Conta confirmada', 'Procurando a sua estante na nuvem…'); let falha = null, chegou = false
+  const cont = localStorage.getItem('vozhq.guardar'), ap = localStorage.getItem('vozhq.aparelhos'); localStorage.removeItem('vozhq.guardar'); localStorage.removeItem('vozhq.aparelhos')
+  const mostrar = () => {
+    chegou = true; rede(); if (cont) { fechar(); return guardarTudo() } if (ap) return aparelhos()
+    const l = soNuvem(), n = obras.filter(o => !o.demo && !o.casa).length
+    if (l.length) janela('Sua estante chegou', el('p', {}, `${l.length === 1 ? 'Veio 1 título' : `Vieram ${l.length} títulos`} da sua nuvem. As capas aparecem aos poucos. Quer guardar tudo neste aparelho para ler sem internet?`), el('p', { class: 'fraco' }, `São ${peso(l)}. Use o Wi-Fi e deixe o app aberto.`), el('div', { class: 'pe' }, el('button', { class: 'cheio', onclick: () => { fechar(); guardarTudo() } }, 'Guardar tudo'), el('button', { class: 'linha', onclick: fechar }, 'Baixar só quando abrir')))
+    else if (n) { fechar(); recado('Sua estante está em dia', 5000) }
+    else parou('Esta conta ainda não tem revistas na nuvem', `${N.cfg.conta ? 'Você entrou como ' + N.cfg.conta + '. ' : ''}Confira se é a mesma conta do aparelho em que você enviou as revistas. Se for, abra o VozHQ lá, toque em Nuvem e deixe o envio terminar.`, el('button', { class: 'cheio', onclick: () => { N.sair(); rede(); entrarGoogle() } }, 'Entrar com outra conta'), el('button', { class: 'linha', onclick: fechar }, 'Fechar'))
+  }
+  await N.sincronizar({ ...elo, avisar: s => { elo.avisar(s); if (!chegou && s && $('andaDet')) $('andaDet').textContent = s + '…' }, chegou: mostrar, falhou: e => falha = e })
+  if (!chegou) parou('Não consegui trazer a estante', falha?.message || 'A nuvem não respondeu.', el('button', { class: 'cheio', onclick: () => falha?.login ? entrarGoogle() : voltarBuscar() }, 'Tentar de novo')); rede()
+}
+const voltarBuscar = async () => { andando('Procurando a sua estante', 'Falando com a nuvem…'); await N.sincronizar({ ...elo, chegou: fechar }); if ($('andaDet')) parou('Ainda não consegui', 'Confira a internet e tente de novo.', el('button', { class: 'cheio', onclick: voltarBuscar }, 'Tentar de novo')) }
 /** Confirma quem é a pessoa e manda o instalador deste app para os outros aparelhos dela. */
 function aparelhos() {
   const dono = N.ligada(), ap = window.VozNativa, passo = (t, ...x) => [el('h3', {}, t), ...x]
-  janela('Meus aparelhos', ...passo('1. Confirme que é você', dono ? el('p', {}, 'Conta confirmada' + (N.cfg.conta ? ': ' + N.cfg.conta : '') + '.') : el('p', {}, 'Entre com a sua conta do Google. É ela que mostra que a estante é sua.'), dono ? null : el('div', { class: 'pe' }, el('button', { class: 'cheio', onclick: () => { localStorage.setItem('vozhq.aparelhos', '1'); N.entrar() } }, 'Sou eu: confirmar'))),
+  janela('Meus aparelhos', ...passo('1. Confirme que é você', dono ? el('p', {}, 'Conta confirmada' + (N.cfg.conta ? ': ' + N.cfg.conta : '') + '.') : el('p', {}, 'Entre com a sua conta do Google. É ela que mostra que a estante é sua.'), dono ? null : el('div', { class: 'pe' }, el('button', { class: 'cheio', onclick: () => { localStorage.setItem('vozhq.aparelhos', '1'); entrarGoogle() } }, 'Sou eu: confirmar'))),
     ...passo('2. Envie o app para o outro aparelho', el('p', {}, 'Escolha Quick Share (deixe os dois aparelhos perto e com ele ligado), Bluetooth ou WhatsApp. Vai só o app, sem as suas revistas.'), el('div', { class: 'pe' }, el('button', { class: dono ? 'cheio' : 'linha', id: 'enviarApp', disabled: !dono, onclick: () => ap.enviarApp() }, 'Enviar o app'), dono ? null : el('span', { class: 'fraco' }, 'Libera depois do passo 1.'))),
     ...passo('3. No outro aparelho', el('p', {}, 'Abra o arquivo VozHQ.apk, permita a instalação e toque em “Sou eu: trazer minha estante”. Entre com a mesma conta.')))
 }
 function nuvem() {
   if (!N.podeEntrar) return janela('Nuvem', el('p', {}, 'Para trazer a sua estante do Google Drive, instale o APK mais novo do VozHQ por cima deste. A estante deste aparelho continua.'), el('p', { class: 'fraco' }, 'Outro jeito: abra o endereço do VozHQ no Chrome do celular e toque em “Instalar app”.'))
   const op1 = (m, t, d) => el('label', { class: 'modo' }, el('input', { type: 'radio', name: 'modo', value: m, checked: N.modo() === m, onchange: () => { N.mudarModo(m); if (m !== 'aparelho') { if (!N.ligada()) return nuvem(); nuvemLogo(0) } rede() } }), el('span', {}, el('b', {}, t), el('small', {}, d)))
-  const id = el('input', { type: 'text', id: 'nuvemId', placeholder: 'Termina em .apps.googleusercontent.com', value: N.cliente(), autocomplete: 'off' }), ir = () => { try { N.entrar(id.value) } catch (e) { recado(e.message, 6000) } }, ult = N.cfg.ultima && new Date(N.cfg.ultima).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
+  const id = el('input', { type: 'text', id: 'nuvemId', placeholder: 'Termina em .apps.googleusercontent.com', value: N.cliente(), autocomplete: 'off' }), ir = () => entrarGoogle(id.value), ult = N.cfg.ultima && new Date(N.cfg.ultima).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
   janela('Onde fica a estante', el('div', { class: 'modos' }, op1('aparelho', 'Só neste aparelho', 'Funciona sem internet e sem conta.'), op1('ambos', 'Aparelho e nuvem', 'Lê offline e continua de onde parou em qualquer lugar.'), op1('nuvem', 'Nuvem, economizando espaço', 'Baixa cada revista quando você abre.')),
     N.ligada() ? [el('p', {}, 'Ligada ao seu Google Drive.' + (ult ? ' Última sincronização: ' + ult + '.' : '')), el('div', { class: 'pe' }, N.pronta() ? el('button', { class: 'cheio', onclick: () => { fechar(); N.sincronizar(elo) } }, 'Sincronizar agora') : el('button', { class: 'cheio', onclick: ir }, 'Entrar de novo'), soNuvem().length ? el('button', { class: 'linha', id: 'guardarTudo', onclick: () => { fechar(); guardarTudo() } }, 'Guardar tudo neste aparelho') : null, el('button', { class: 'linha', onclick: abrirPasta }, 'Abrir minha pasta no Drive'), window.VozNativa ? null : el('button', { class: 'linha', onclick: () => meuDrive() }, 'Buscar no meu Drive'), el('button', { class: 'linha', onclick: () => { N.sair(); nuvem(); rede() } }, 'Desligar')), el('h3', {}, 'Cadeado'), el('p', { class: 'fraco' }, CD.ativo() ? 'Ligado. A senha é pedida para abrir a pasta do Drive e para tirar revistas da estante.' : 'Peça uma senha para abrir a pasta do Drive e para tirar revistas da estante.'), el('div', { class: 'pe' }, CD.controles(nuvem))]
       : [el('p', {}, 'As revistas vão para uma pasta “VozHQ” no seu Google Drive, que oferece 15 GB grátis. Só você acessa, e o app não enxerga seus outros arquivos.'), N.cliente() ? el('div', { class: 'pe' }, el('button', { class: 'cheio', onclick: ir }, 'Entrar com o Google')) : [el('label', { htmlFor: 'nuvemId' }, 'Código do Google (uma vez só)'), id, el('div', { class: 'pe', style: 'margin-top:12px' }, el('button', { class: 'cheio', onclick: ir }, 'Entrar com o Google'), el('button', { class: 'linha', onclick: () => ajuda('nuvemcodigo') }, 'Como consigo o código'))]].flat())
@@ -370,7 +399,7 @@ async function baixarApk() {
   janela('VozHQ para Android', el('p', {}, 'O mesmo arquivo serve no celular e no tablet, com Android 8 ou mais novo. Quem já tem o app instala por cima, e a estante continua.'), el('p', { class: 'fraco' }, 'São cerca de 250 MB: use o Wi-Fi. Depois de instalado, o botão Atualizar troca a versão com um toque.'), pe)
   const url = await AT.apkNoSite().catch(() => ''); pe.replaceChildren(url ? el('a', { class: 'cheio', href: url }, 'Baixar o APK') : el('span', {}, 'O arquivo ainda não está no site. Peça a quem compartilhou o VozHQ com você.'))
 }
-$('trazerEstante').onclick = () => { try { N.entrar() } catch (e) { recado(e.message, 6000) } }
+$('trazerEstante').onclick = () => entrarGoogle()
 $('atualizar').onclick = atualizarApp
 const procurarNova = async e => { const b = e.target; b.disabled = true; try { await AT.procurar(); botaoNova(); if (AT.nova) { fechar(); atualizarApp() } else b.textContent = 'Você já tem a mais recente' } catch { b.textContent = 'Sem internet agora' } }
 const JANELAS = { nuvem, aparelhos, vozes, personagens, dicionario: () => dicionario(), ajustes, ajuda, novidades, compartilhar: () => P.compartilhar(janela) }
