@@ -48,7 +48,7 @@ export const pronta = () => ligada() && valida() && navigator.onLine
 async function pedir(url, o = {}) {
   if (!valida()) throw Object.assign(Error('Entre de novo na nuvem'), { login: true })
   for (let k = 0; ; k++) {
-    let r; try { r = await fetch(url, { ...o, headers: { ...o.headers, Authorization: 'Bearer ' + cfg.token } }) } catch { if (k < 4) { await new Promise(s => setTimeout(s, 1000 * 2 ** k)); continue } throw Object.assign(Error('A internet caiu. O envio continua quando ela voltar.'), { rede: true }) } if (r.ok || r.status === 308) return r
+    let r; try { r = await fetch(url, { ...o, headers: { ...o.headers, Authorization: 'Bearer ' + cfg.token } }) } catch (e) { if (o.signal?.aborted) throw e; if (k < 4) { await new Promise(s => setTimeout(s, 1000 * 2 ** k)); continue } throw Object.assign(Error('A internet caiu. O envio continua quando ela voltar.'), { rede: true }) } if (r.ok || r.status === 308) return r
     if (r.status === 401) { gravar({ ate: 0 }); throw Object.assign(Error('Entre de novo na nuvem'), { login: true }) }
     const m = (await r.json().catch(() => ({}))).error; if (/storageQuota/.test(JSON.stringify(m || ''))) throw Object.assign(Error('O Google Drive está cheio'), { cheio: true })
     if ((r.status === 429 || r.status >= 500 || /rateLimit/i.test(JSON.stringify(m || ''))) && k < 4) { await new Promise(s => setTimeout(s, 800 * 2 ** k)); continue } throw Error('Google Drive: ' + (m?.message || r.status))
@@ -99,5 +99,35 @@ export function sincronizar(h) {
     gravar({ ultima: Date.now(), pendente: false }); return true
   })().catch(e => { console.warn('nuvem', e); h.falhou?.(e); if (!e.login && !e.rede) gravar({ pendente: false }); if (!e.login || cfg.negado) recado(e.message, 6000); return false }).finally(() => { ocupada = null; h.avisar(''); h.desenhar(); if (denovo) { denovo = false; sincronizar(h) } })
 }
-/** Busca na nuvem o arquivo de uma obra que não está neste aparelho e guarda para ler offline. */
-export async function trazer(o) { const m = await banco.ler('geral', 'naNuvem') || {}; let id = m[o.id]; if (!id) id = (await lista()).find(f => f.appProperties?.obra === o.id && f.appProperties.vozhq === 'obra')?.id; if (!id) throw Error('Este arquivo não está na nuvem'); const b = await baixar(id); await banco.salvar('arquivos', o.id, b); return b }
+// Baixa em pedaços guardados no aparelho: se a internet cair ou o app fechar, continua de onde parou, e a memória não enche.
+const PEDACO = 6 << 20, trazendo = new Map()
+async function baixarEmPartes(id, chave, diz) {
+  const tam = +(await js(`${API}/${id}?fields=size`)).size || 0, partes = [], nome = i => `parte:${chave}:${tam}:${i}`
+  if (!tam) return baixar(id)
+  for (let i = 0; i * PEDACO < tam; i++) {
+    const ini = i * PEDACO, fim = Math.min(tam, ini + PEDACO) - 1; let b = await banco.ler('geral', nome(i)).catch(() => null)
+    for (let k = 0; !b || b.size !== fim - ini + 1; k++) {
+      const c = new AbortController(), t = setTimeout(() => c.abort(), 90000)
+      try {
+        const r = await pedir(`${API}/${id}?alt=media`, { headers: { Range: `bytes=${ini}-${fim}` }, signal: c.signal }); b = await r.blob()
+        if (b.size === tam && tam > PEDACO) { diz?.(1); return b } // veio inteiro de uma vez
+        if (b.size !== fim - ini + 1) throw Error('pedaço incompleto')
+      } catch (e) { b = null; if (e.login || /^Google Drive:/.test(e.message)) throw e; if (k > 2) throw Object.assign(Error('A internet está falhando. Tente de novo: o que já baixou fica guardado.'), { rede: true }) } finally { clearTimeout(t) }
+      if (b) await banco.salvar('geral', nome(i), b).catch(() => {})
+    }
+    partes.push(b); diz?.((fim + 1) / tam)
+  }
+  return new Blob(partes)
+}
+const limparPartes = chave => banco.apagarFaixa('geral', `parte:${chave}:`).catch(() => {})
+/** Busca na nuvem o arquivo de uma obra que não está neste aparelho e guarda para ler offline. diz(0 a 1) mostra o andamento. */
+export function trazer(o, diz) {
+  if (trazendo.has(o.id)) { const t = trazendo.get(o.id); if (diz) t.diz.push(diz); return t.p }
+  const t = { diz: diz ? [diz] : [] }; trazendo.set(o.id, t); return t.p = (async () => {
+    const achar = async () => (await lista()).find(f => f.appProperties?.obra === o.id && f.appProperties.vozhq === 'obra')?.id, falta = () => Error('Este arquivo não está na nuvem. Abra o VozHQ no aparelho em que ele está e deixe o envio terminar'), anda = v => t.diz.forEach(f => f(v))
+    let id = (await banco.ler('geral', 'naNuvem') || {})[o.id], b; if (!id) id = await achar(); if (!id) throw falta()
+    try { b = await baixarEmPartes(id, o.id, anda) } catch (e) { if (!/not found/i.test(e.message)) throw e; const novo = await achar(); if (!novo || novo === id) throw falta(); b = await baixarEmPartes(novo, o.id, anda) }
+    try { await banco.salvar('arquivos', o.id, b) } catch (e) { console.warn('guardar', e); b.semEspaco = true; return b } // sem espaço: lê agora, mesmo sem guardar
+    await limparPartes(o.id); return await banco.ler('arquivos', o.id) || b
+  })().finally(() => trazendo.delete(o.id))
+}

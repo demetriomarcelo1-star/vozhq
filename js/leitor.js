@@ -28,6 +28,10 @@ let vw, vseq = 0; const vesp = new Map(), CALADO = 150000
 const caiu = m => { vw?.terminate(); vw = null; for (const p of [...vesp.values()]) p.no(Error(m)); vesp.clear() }
 /** Leitura leve: ligada em Ajustes, ou sozinha quando o aparelho mostra que demora. */
 export const leve = () => op.leve ?? localStorage.getItem('vozhq.lento') === '1'
+// Se o app cair no meio da leitura de uma página (falta de memória), a marca fica, e a próxima vez usa um núcleo só e a leitura leve.
+const marcaVisao = n => n && !document.hidden ? localStorage.setItem('vozhq.lendoagora', '1') : localStorage.removeItem('vozhq.lendoagora')
+if (localStorage.getItem('vozhq.lendoagora')) { localStorage.removeItem('vozhq.lendoagora'); if (window.VozNativa) { localStorage.setItem('vozhq.poucamemoria', '1'); localStorage.setItem('vozhq.lento', '1') } }
+addEventListener('pagehide', () => marcaVisao(0)); document.addEventListener('visibilitychange', () => marcaVisao(document.hidden ? 0 : vesp.size))
 function pedirVisao(c, manga, aviso, soTexto = false) {
   if (!vw) {
     vw = new Worker(new URL('./visao-worker.js', import.meta.url), { type: 'module' })
@@ -36,9 +40,10 @@ function pedirVisao(c, manga, aviso, soTexto = false) {
   }
   const im = c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, c.width, c.height), id = ++vseq, t0 = Date.now()
   return new Promise((ok, no) => {
-    const p = { ok, no, aviso, vivo: t0 }; vesp.set(id, p); const v = setInterval(() => { if (Date.now() - p.vivo > CALADO) caiu('O leitor de balões parou de responder') }, 5000), fim = f => x => { clearInterval(v); f(x) }
+    const p = { ok, no, aviso, vivo: t0 }; vesp.set(id, p); const v = setInterval(() => { if (Date.now() - p.vivo > CALADO) caiu('O leitor de balões parou de responder') }, 5000), fim = f => x => { clearInterval(v); marcaVisao(vesp.size); f(x) }
     p.ok = fim(r => { if (Date.now() - t0 > 45000) localStorage.setItem('vozhq.lento', '1'); ok(r) }); p.no = fim(no)
-    vw.postMessage({ id, pixels: im.data.buffer, width: im.width, height: im.height, manga, soTexto, leve: leve(), prazo: 15000, fios: Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 4) >> 1)) }, [im.data.buffer])
+    marcaVisao(1)
+    vw.postMessage({ id, pixels: im.data.buffer, width: im.width, height: im.height, manga, soTexto, pistas: localStorage.getItem('vozhq.poucamemoria') ? 1 : 0, leve: leve(), prazo: 15000, fios: Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 4) >> 1)) }, [im.data.buffer])
   })
 }
 
@@ -165,16 +170,17 @@ function acharLugar(o, d) {
 let falhou = ''
 /** Por que a última história não abriu. */
 export const motivo = () => falhou
+export const semAbrir = m => { falhou = m }
 export async function abrir(o, arquivo, sair) {
   falhou = ''
   aoSair = sair; obra = o; ditas = []; ditaF = null; document.body.classList.add('lendo'); leitor.hidden = false; $('estante').hidden = true
-  $('obraTitulo').textContent = o.titulo; situar('Abrindo'); esperar('Abrindo a obra'); falas = []; desenharRoteiro(); $('legenda').hidden = true; leitor.classList.remove('limpo')
+  $('obraTitulo').textContent = o.titulo; folha.hidden = true; $('prosa').hidden = true; situar('Abrindo'); esperar('Abrindo a obra'); falas = []; desenharRoteiro(); $('legenda').hidden = true; leitor.classList.remove('limpo')
   A.ligar(); A.aquecer().catch(e => console.warn('voz', e)); prepararTexto()
   try {
-    doc = await abrirArquivo(await arquivo()); if (doc.tipo === 'texto') acharLugar(o, doc); o.total = doc.total; o.visto = Date.now()
+    const f = await arquivo(s => obra === o && esperar(s)); if (obra !== o) return; esperar('Abrindo a obra'); const d = await abrirArquivo(f); if (obra !== o) return d.fechar?.(); doc = d; if (doc.tipo === 'texto') acharLugar(o, doc); o.total = doc.total; o.visto = Date.now()
     $('pagina').max = doc.total; const ehTexto = doc.tipo === 'texto'; folha.hidden = ehTexto; $('prosa').hidden = !ehTexto; $('modo').hidden = ehTexto
     await irPagina(Math.min(o.pagina || 1, doc.total), o.fala || 0)
-  } catch (e) { console.error(e); esperar(); falhou = e.message || String(e); recado('Não consegui abrir: ' + falhou, 6000); await sairLeitor() }
+  } catch (e) { console.error(e); if (obra !== o) return; esperar(); falhou = e.message || String(e); recado('Não consegui abrir: ' + falhou, 6000); await sairLeitor() }
 }
 export async function sairLeitor() {
   parar(); vez++; A.tocarTrilha(null); if (document.fullscreenElement) document.exitFullscreen().catch(() => {})

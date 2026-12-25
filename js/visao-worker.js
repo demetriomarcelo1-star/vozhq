@@ -14,11 +14,11 @@ async function ajudante(bytes) {
   w.onerror = e => { for (const p of esp.values()) p[1](Error(e.message || 'Ajudante de leitura parou')); esp.clear(); a.fila = 0 }
   await a.pedir({ modelo: bytes }); return a
 }
-async function preparar(fios) {
+async function preparar(fios, maximo) {
   ort.env.wasm.numThreads = self.crossOriginIsolated ? fios : 1
   const pegar = async n => { const r = await fetch(base + 'modelos/' + n); if (!r.ok) throw Error('Modelo de leitura ausente: ' + n); return r }
   const abrir = async n => ort.InferenceSession.create(new Uint8Array(await (await pegar(n)).arrayBuffer()), { executionProviders: ['wasm'], graphOptimizationLevel: 'all' })
-  const det = await abrir('PP-OCRv6_det_small.onnx'), bytes = await (await pegar('PP-OCRv6_rec_small.onnx')).arrayBuffer(), pistas = self.crossOriginIsolated ? 1 : Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 2) >> 1, (navigator.deviceMemory || 8) >> 1))
+  const det = await abrir('PP-OCRv6_det_small.onnx'), bytes = await (await pegar('PP-OCRv6_rec_small.onnx')).arrayBuffer(), pistas = self.crossOriginIsolated ? 1 : maximo || Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 2) >> 1, (navigator.deviceMemory || 8) >> 1))
   const equipe = pistas > 1 ? await Promise.all(Array.from({ length: pistas }, () => ajudante(bytes))).catch(e => { console.warn('um núcleo só', e); return null }) : null
   const rec = equipe ? null : await ort.InferenceSession.create(new Uint8Array(bytes), { executionProviders: ['wasm'], graphOptimizationLevel: 'all' }), alfabeto = prepararAlfabeto(await (await pegar('ocr_letras.txt')).text())
   try { carregarPalavras(await (await pegar('palavras.txt')).text()); registrarNomes([...todosNomes(), ...LUGARES]) } catch (e) { console.warn('Sem dicionário na leitura', e) }
@@ -36,7 +36,7 @@ let fila = Promise.resolve()
 onmessage = ({ data }) => {
   fila = fila.then(async () => {
     try {
-      motor ||= preparar(data.fios || 1).catch(e => { motor = null; throw e })
+      motor ||= preparar(data.fios || 1, data.pistas).catch(e => { motor = null; throw e })
       const m = await motor
       if (data.aquecer) return postMessage({ id: data.id, ok: true })
       const img = { data: new Uint8ClampedArray(data.pixels), width: data.width, height: data.height }

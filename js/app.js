@@ -62,10 +62,27 @@ async function capaDaObra(o, d) {
     if (d.tipo === 'imagem') await d.pintar(1, c, 420); else if (d.capa) { const b = await createImageBitmap(d.capa); c.width = 420; c.height = 420 * b.height / b.width; c.getContext('2d').drawImage(b, 0, 0, c.width, c.height) }
     if (c.width > 300 || d.tipo === 'imagem') await banco.salvar('capas', o.id, await new Promise(r => c.toBlob(r, 'image/jpeg', .82)))
 }
-async function arquivoDe(o) {
+async function arquivoDe(o, diz) {
   if (o.demo) return new File([await (await fetch('./demo/a-farolinha.cbz')).blob()], 'demo.cbz')
   if (o.caminho) { const r = await fetch('/api/arquivo?c=' + encodeURIComponent(o.caminho)); if (!r.ok) throw Error('O arquivo saiu da pasta: ' + o.caminho); return new File([await r.blob()], o.caminho.split(/[\\/]/).pop()) }
-  let f = await banco.ler('arquivos', o.id); if (!f && N.ligada()) { if (!N.pronta()) throw Error(navigator.onLine ? 'Entre de novo na nuvem para baixar esta revista' : 'Esta revista está só na nuvem. Conecte-se à internet para baixar.'); recado('Baixando da nuvem', 20000); f = await N.trazer(o); delete o.so; await L.salvarObra(o); recado('Guardada neste aparelho') } if (!f) throw Error('O arquivo não está neste aparelho. Adicione-o de novo para continuar de onde parou.'); return new File([f], o.arquivo || o.titulo)
+  let f = await banco.ler('arquivos', o.id); if (f) return new File([f], o.arquivo || o.titulo)
+  if (!N.ligada()) throw Error('O arquivo não está neste aparelho. Adicione-o de novo para continuar de onde parou.')
+  if (!N.pronta()) throw Error(navigator.onLine ? 'Entre de novo na nuvem para baixar esta revista' : 'Esta revista está só na nuvem. Conecte-se à internet para baixar.')
+  diz?.('Baixando da nuvem'); f = await N.trazer(o, v => diz?.(`Baixando da nuvem: ${Math.round(v * 100)}%`))
+  if (f.semEspaco) recado('O aparelho está sem espaço. Dá para ler agora, mas a revista não ficou guardada.', 9000); else { delete o.so; await L.salvarObra(o) }
+  return new File([f], o.arquivo || o.titulo)
+}
+/** A revista está só na nuvem e a autorização do Google (1 hora) venceu: pede a conta e, na volta, abre sozinha. */
+async function pedeConta(o, pag, fala) {
+  if (o.demo || o.caminho || o.casa || N.pronta() || !navigator.onLine || !N.podeEntrar || !N.cliente() || await banco.ler('arquivos', o.id)) return false
+  if (!N.ligada() && !o.so && !(await banco.ler('geral', 'naNuvem') || {})[o.id]) return false
+  const ir = tudo => { localStorage.setItem('vozhq.abrir', JSON.stringify([o.id, pag, fala, Date.now()])); if (tudo) localStorage.setItem('vozhq.guardar', '1'); entrarGoogle() }, n = soNuvem().length
+  janela('Falta baixar esta revista', el('p', {}, el('b', {}, o.titulo), ' está na sua nuvem, mas ainda não neste aparelho. Por segurança, o Google pede a sua conta de novo depois de uma hora.'),
+    el('div', { class: 'pe' }, el('button', { class: 'cheio', onclick: () => ir(false) }, 'Entrar e abrir'), n > 1 ? el('button', { class: 'linha', onclick: () => ir(true) }, 'Entrar, abrir e guardar todas') : null),
+    n > 1 ? el('p', { class: 'fraco' }, `Guardando as ${n} (${peso(soNuvem())}), elas abrem sem internet e sem pedir a conta. Use o Wi-Fi.`) : null); return true
+}
+/** Depois da conta confirmada, abre a revista que a pessoa tinha tocado. */
+function abrirPedida() { let p; try { p = JSON.parse(localStorage.getItem('vozhq.abrir')) } catch {} localStorage.removeItem('vozhq.abrir'); const o = p && Date.now() - p[3] < 12e5 && obras.find(o => o.id === p[0]); if (!o) return false; fechar(); abrirObra(o, true, p[1] ?? undefined, p[2] ?? undefined); return true
 }
 const andamento = o => o.lido ? 1 : o.visto && o.total ? Math.max(.02, ((o.pagina || 1) - 1) / o.total) : 0
 const formato = o => o.demo ? 'Demonstração' : ({ zip: 'CBZ', rar: 'CBR', htm: 'HTML' })[ext(o.arquivo || '')] || ext(o.arquivo || '').toUpperCase()
@@ -124,9 +141,10 @@ async function destacar() {
     el('div', { class: 'acoes' }, lendo ? el('button', { class: 'linha', style: 'min-height:50px', onclick: () => { o.pagina = 1; o.fala = 0; abrirObra(o, true) } }, 'Reler do início') : null, el('button', { class: 'cheio', onclick: () => abrirObra(o, true) }, icone('play'), lendo ? 'Retomar' : 'Dublar'))))
 }
 async function abrirObra(o, tocar, pag, fala) {
+  if (await pedeConta(o, pag, fala)) return L.semAbrir('Falta entrar na sua conta para baixar da nuvem')
   if (pag) { o.pagina = pag; o.fala = fala || 0 }
   A.ligar(); if (L.atual()?.id === o.id) return L.irPagina(o.pagina, o.fala, !!tocar); if (L.atual()) await L.sairLeitor(); else history.pushState({ lendo: 1 }, '')
-  await L.abrir(o, () => arquivoDe(o), () => { document.title = 'VozHQ Dublagem'; desenhar(); nuvemLogo() }); if (L.atual()) { document.title = o.titulo + ' · VozHQ'; if (tocar) L.rodar() }
+  await L.abrir(o, diz => arquivoDe(o, diz), () => { document.title = 'VozHQ Dublagem'; desenhar(); nuvemLogo() }); if (L.atual()) { document.title = o.titulo + ' · VozHQ'; if (tocar) L.rodar() }
 }
 addEventListener('popstate', () => { if ($('janela').open) fechar(); if (L.atual()) L.sairLeitor() })
 const topo = () => { $('aoTopo').hidden = scrollY < 250 }; addEventListener('scroll', topo, { passive: true })
@@ -243,10 +261,10 @@ let guardando = false
 /** Baixa da nuvem tudo o que ainda não está aqui. Pode parar e continuar depois. */
 async function guardarTudo() {
   if (guardando) return recado('Já estou guardando'); guardando = true; if (N.modo() === 'nuvem') N.mudarModo('ambos')
-  let k = 0; const l = soNuvem(), av = $('aviso')
+  let k = 0, pulou = 0; const l = soNuvem(), av = $('aviso')
   try {
-    for (const o of l) { k++; if (!obras.includes(o) || !o.so) continue; if (!N.pronta()) throw Error(navigator.onLine ? 'A autorização do Google venceu' : 'Sem internet'); av.textContent = `Guardando ${k} de ${l.length}: ${o.titulo}`; await N.trazer(o); delete o.so; await L.salvarObra(o); if (!L.atual()) desenhar() }
-    recado('Pronto. A estante inteira está neste aparelho e abre sem internet.', 6000)
+    for (const o of l) { k++; if (!obras.includes(o) || !o.so) continue; if (!N.pronta()) throw Error(navigator.onLine ? 'A autorização do Google venceu' : 'Sem internet'); av.textContent = `Guardando ${k} de ${l.length}: ${o.titulo}`; const rot = av.textContent; let f; try { f = await N.trazer(o, v => av.textContent = rot + ' · ' + Math.round(v * 100) + '%') } catch (e) { if (e.login || e.rede) throw e; console.warn('guardar', o.titulo, e); pulou++; continue } if (f.semEspaco) throw Error('o aparelho está sem espaço'); delete o.so; await L.salvarObra(o); if (!L.atual()) desenhar() }
+    recado(pulou ? `Pronto. ${pulou} não ${pulou === 1 ? 'veio' : 'vieram'}: o envio no outro aparelho não terminou.` : 'Pronto. A estante inteira está neste aparelho e abre sem internet.', 6000)
   } catch (e) { const f = soNuvem().length; if (/venceu|de novo/.test(e.message) && N.podeEntrar) janela('Continuar guardando', el('p', {}, `Já guardei ${l.length - f} de ${l.length}. A autorização do Google dura uma hora; entre de novo para continuar de onde parou.`), el('div', { class: 'pe' }, el('button', { class: 'cheio', onclick: () => { localStorage.setItem('vozhq.guardar', '1'); entrarGoogle() } }, 'Entrar e continuar'))); else recado(`Parei: ${e.message}. Faltam ${f}. Toque em Nuvem para continuar.`, 8000) }
   finally { guardando = false; av.textContent = ''; if (!L.atual()) desenhar() }
 }
@@ -273,6 +291,7 @@ function entrarGoogle(id) {
 /** A conta foi confirmada no Chrome e a resposta voltou para o app. */
 window.voltaNuvem = async h => {
   clearInterval(espGoogle); const r = N.receber(h); if (!r) return parou('O Google não liberou o acesso', /error=/.test(h) ? 'A entrada foi cancelada ou recusada.' : 'Marque a permissão do Google Drive quando ele perguntar, e use a tentativa mais recente.', deNovo())
+  if (abrirPedida()) { rede(); if (localStorage.getItem('vozhq.guardar')) { localStorage.removeItem('vozhq.guardar'); setTimeout(guardarTudo, 4000) } else nuvemLogo(20000); return }
   rede(); andando('Conta confirmada', 'Procurando a sua estante na nuvem…'); let falha = null, chegou = false
   const cont = localStorage.getItem('vozhq.guardar'), ap = localStorage.getItem('vozhq.aparelhos'); localStorage.removeItem('vozhq.guardar'); localStorage.removeItem('vozhq.aparelhos')
   const mostrar = () => {
@@ -455,6 +474,7 @@ window.launchQueue?.setConsumer?.(async p => { if (p.files?.length) importar(awa
 window.VozHQ = { N, B, L, A, op, importar }
 const doDrive = MD.receber(), voltou = !doDrive && N.receber(), saindo = !doDrive && !voltou && N.renovar()
 await carregar(); rede()
+if (voltou) setTimeout(abrirPedida, 600)
 await B.iniciar({ chaveia: () => chaveIA(), colarChave: t => { chaveIA(); const k = $('colarChave'); if (k) k.value = t }, aparelhos: () => aparelhos(), vozes: () => vozes(), compartilhar: () => P.compartilhar(janela), procurarNova: async () => { try { await AT.procurar(); botaoNova(); if (AT.nova) { fechar(); atualizarApp() } else recado('Você já tem a versão mais recente: ' + VERSAO) } catch { recado('Sem internet agora') } }, filtrar: (l, nome) => { if (L.atual()) L.sairLeitor(); so = { ids: new Set(l.map(o => o.id)), nome }; estante = ''; ver = 'tudo'; pasta = ''; $('busca').value = nome; desenhar(); scrollTo({ top: $('estantes').offsetTop - 80 }) }, redesenhar: () => L.atual() || desenhar(), obras: () => obras, capa: capaDe, abrir: (o, p, j) => abrirObra(o, p === undefined || !p, p, j), buscar: t => { if (L.atual()) L.sairLeitor(); $('busca').value = t; desenhar() }, estudarColecao, estante: k => { if (L.atual()) L.sairLeitor(); verEstante(k) }, ...ACOES })
 setTimeout(() => B.estudar(), 4000); if (nativoPc) lerPastaPc().then(() => nuvemLogo(500)); else nuvemLogo(500)
 P.boasVindas(janela, fechar, { vazia: !obras.some(o => !o.demo && !o.casa), adicionar, instalar: () => { if (!convite) return false; convite.prompt(); return true } })
