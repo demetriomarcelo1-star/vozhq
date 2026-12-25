@@ -1,4 +1,5 @@
 // VozHQ Dublagem · Estante, importação, ajustes e ajuda.
+import * as P from './partilha.js'
 import { ESTANTES, estanteDe, classificar } from './estantes.js'
 import { $, el, icone, recado, janela, fechar, op, guardarOp, baixar, pct, corDe } from './util.js'
 import { DUBLADORES, carregarMundo } from './elenco.js'
@@ -136,6 +137,7 @@ function opcoes(o) {
         if (fs.value.trim() !== C.fase(o)) { const g = C.grupoDe(o, obras)?.obras || [o]; for (const x of g) { x.fase = fs.value.trim(); x.mexida = Date.now(); if (x !== o) await L.salvarObra(x) } } if (s.value.trim() !== (o.serie || '')) o.serieFixa = true
         Object.assign(o, { titulo: t.value.trim() || o.titulo, serie: s.value.trim(), manga: mg.checked, mexida: Date.now() }); if (es.value !== estanteDe(o)) o.estante = es.value; if (mudou) await banco.apagarFaixa('roteiros', o.id + ':'); await L.salvarObra(o); fechar(); desenhar() } }, 'Salvar'),
       el('button', { class: 'linha', onclick: async () => { o.lido = !o.lido; o.visto ||= Date.now(); await L.salvarObra(o); fechar(); desenhar() } }, o.lido ? 'Marcar como não lida' : 'Marcar como lida'),
+      o.demo ? null : el('button', { class: 'linha', onclick: () => P.enviarCopia(o, arquivoDe) }, 'Enviar uma cópia'),
       o.demo ? null : el('button', { class: 'linha', onclick: () => janela('Tirar da estante?', el('p', {}, `“${o.titulo}” sai deste aparelho, com o roteiro e o elenco dela.${o.caminho ? ' O arquivo na pasta do PC não é apagado.' : ''}`), el('div', { class: 'pe' }, el('button', { class: 'cheio', onclick: () => CD.pedir(`Digite a senha para tirar “${o.titulo}” da estante.`, async () => { await remover(o); fechar(); desenhar(); recado('Tirada da estante') }) }, 'Tirar da estante'), el('button', { class: 'linha', onclick: () => opcoes(o) }, 'Voltar'))) }, 'Tirar da estante')))
 }
 async function remover(o) { obras = obras.filter(x => x !== o); if (o.caminho) { const f = new Set(await banco.ler('geral', 'fora') || []); f.add(o.caminho); await banco.salvar('geral', 'fora', [...f]) } for (const l of ['obras', 'arquivos', 'capas']) await banco.apagar(l, o.id); await banco.apagarFaixa('roteiros', o.id + ':'); if (N.ligada()) { await banco.salvar('geral', 'foraNuvem', { ...await banco.ler('geral', 'foraNuvem'), [o.id]: Date.now() }); nuvemLogo() } }
@@ -305,7 +307,7 @@ async function atualizarApp() {
 }
 $('atualizar').onclick = atualizarApp
 const procurarNova = async e => { const b = e.target; b.disabled = true; try { await AT.procurar(); botaoNova(); if (AT.nova) { fechar(); atualizarApp() } else b.textContent = 'Você já tem a mais recente' } catch { b.textContent = 'Sem internet agora' } }
-const JANELAS = { nuvem, vozes, dicionario, ajustes, ajuda, novidades }
+const JANELAS = { nuvem, vozes, dicionario, ajustes, ajuda, novidades, compartilhar: () => P.compartilhar(janela) }
 document.addEventListener('click', e => { const b = e.target.closest('[data-abrir]'); if (b) JANELAS[b.dataset.abrir](); const v = e.target.closest('[data-ver]'); if (v) { ver = v.dataset.ver; desenhar() } })
 $('bAjustes').onclick = () => { L.parar(); ajustes() }
 $('janela').querySelector('.fechar').onclick = fechar; $('janela').addEventListener('click', e => { if (e.target === $('janela')) fechar() }); $('janela').addEventListener('close', () => { if ($('janela').contains($('recado'))) document.body.append($('recado')); if (!L.depurar().tocando) A.parar() })
@@ -331,6 +333,7 @@ const voltou = N.receber(), saindo = !voltou && N.renovar()
 await carregar(); rede()
 await B.iniciar({ obras: () => obras, capa: capaDe, abrir: (o, p, j) => abrirObra(o, p === undefined || !p, p, j), buscar: t => { if (L.atual()) L.sairLeitor(); $('busca').value = t; desenhar() }, estudarColecao, estante: k => { if (L.atual()) L.sairLeitor(); verEstante(k) }, ...ACOES })
 setTimeout(() => B.estudar(), 4000); if (nativoPc) lerPastaPc().then(() => nuvemLogo(500)); else nuvemLogo(500)
+P.boasVindas(janela, fechar, { vazia: !obras.some(o => !o.demo), adicionar, instalar: () => { if (!convite) return false; convite.prompt(); return true } })
 setTimeout(async () => { await datar(); separar() }, 6000); setInterval(() => { N.retomar(elo); rede() }, 15000)
 addEventListener('visibilitychange', () => nuvemLogo(document.hidden ? 0 : 1500)); addEventListener('online', () => nuvemLogo())
 if (voltou === 'nova') recado('Nuvem ligada. Sua estante está sendo enviada.', 6000)

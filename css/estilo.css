@@ -194,3 +194,5 @@ label.modo{display:flex;flex-direction:row;margin:0;gap:14px;align-items:flex-st
 .estante{margin-bottom:44px;padding-bottom:22px;border-bottom:9px solid #6b4a2b;border-radius:0 0 5px 5px}.placa{display:flex;align-items:center;gap:14px;margin-bottom:18px;min-height:48px}.placa h2{font-size:28px;letter-spacing:-.015em}.placa span{color:#aab2ba}.placa .linha{margin-left:auto}
 @media(max-width:600px){.estantes{gap:6px}.estantes button{font-size:14px;min-height:52px;flex-direction:column;gap:0;padding:4px 2px}.estantes button small{font-size:13px}.placa h2{font-size:23px}.placa{gap:10px}.placa .linha{padding:0 12px;font-size:15px}}
 #prateleiras{margin-top:30px}
+.qr{display:block;width:220px;height:220px;margin:14px auto;border-radius:12px}.elo{word-break:break-all;text-align:center;color:var(--suave);user-select:all}
+.soCel{display:none}@media(max-width:700px){.soCel{display:inline-flex;align-items:center}.barra .soLargo{display:none}}
