@@ -22,7 +22,7 @@ import * as AT from './atualizar.js'
 import * as C from './cronologia.js'
 
 const nativoPc = !!window.VOZHQ_PC || /VozHQ-PC/.test(navigator.userAgent) || location.port === '47321'
-let obras = [], ver = 'tudo', pasta = '', ordem = localStorage.getItem('vozhq.ordem') || 'historia'
+let so = null, obras = [], ver = 'tudo', pasta = '', ordem = localStorage.getItem('vozhq.ordem') || 'historia'
 $('versao').textContent = 'versão ' + VERSAO; $('versaoRodape').textContent = 'VozHQ Dublagem, versão ' + VERSAO; $('versao').classList.toggle('nova', localStorage.getItem('vozhq.vista') !== VERSAO)
 
 // ───────── estante ─────────
@@ -99,7 +99,7 @@ export function desenhar() {
   if (pasta && !nomes.has(pasta)) pasta = ''
   $('fPasta').replaceChildren(el('option', { value: '' }, 'Todas as pastas'), ...[...nomes].sort((a, b) => natural(a[0], b[0])).map(([k, v]) => el('option', { value: k, selected: k === pasta }, `${k} (${v})`))); $('fOrdem').value = ordem
   document.querySelectorAll('[data-ver]').forEach(b => b.setAttribute('aria-pressed', b.dataset.ver === ver)); destacar()
-  let l = obras.filter(o => (!pasta || (o.pasta || o.serie) === pasta) && (!q || semAcento([o.titulo, o.serie, o.pasta, o.ano].join(' ')).includes(q))); if (ver === 'lendo') l = l.filter(o => o.visto)
+  let l = obras.filter(o => (!pasta || (o.pasta || o.serie) === pasta) && (so && $('busca').value === so.nome ? so.ids.has(o.id) : !q || semAcento([o.titulo, o.serie, o.pasta, o.ano].join(' ')).includes(q))); if (ver === 'lendo') l = l.filter(o => o.visto)
   const conta = { '': l.length }; for (const [k] of ESTANTES) conta[k] = 0; for (const o of l) conta[estanteDe(o)]++
   $('estantes').replaceChildren(...[['', 'Todas'], ...ESTANTES].map(([k, n]) => el('button', { 'data-estante': k, 'aria-pressed': estante === k, onclick: () => mudarEstante(k) }, n, el('small', {}, conta[k]))))
   if (estante) l = l.filter(o => estanteDe(o) === estante)
@@ -426,7 +426,7 @@ window.launchQueue?.setConsumer?.(async p => { if (p.files?.length) importar(awa
 window.VozHQ = { N, B, L, A, op, importar }
 const doDrive = MD.receber(), voltou = !doDrive && N.receber(), saindo = !doDrive && !voltou && N.renovar()
 await carregar(); rede()
-await B.iniciar({ redesenhar: () => L.atual() || desenhar(), obras: () => obras, capa: capaDe, abrir: (o, p, j) => abrirObra(o, p === undefined || !p, p, j), buscar: t => { if (L.atual()) L.sairLeitor(); $('busca').value = t; desenhar() }, estudarColecao, estante: k => { if (L.atual()) L.sairLeitor(); verEstante(k) }, ...ACOES })
+await B.iniciar({ aparelhos: () => aparelhos(), vozes: () => vozes(), compartilhar: () => P.compartilhar(janela), procurarNova: async () => { try { await AT.procurar(); botaoNova(); if (AT.nova) { fechar(); atualizarApp() } else recado('Você já tem a versão mais recente: ' + VERSAO) } catch { recado('Sem internet agora') } }, filtrar: (l, nome) => { if (L.atual()) L.sairLeitor(); so = { ids: new Set(l.map(o => o.id)), nome }; estante = ''; ver = 'tudo'; pasta = ''; $('busca').value = nome; desenhar(); scrollTo({ top: $('estantes').offsetTop - 80 }) }, redesenhar: () => L.atual() || desenhar(), obras: () => obras, capa: capaDe, abrir: (o, p, j) => abrirObra(o, p === undefined || !p, p, j), buscar: t => { if (L.atual()) L.sairLeitor(); $('busca').value = t; desenhar() }, estudarColecao, estante: k => { if (L.atual()) L.sairLeitor(); verEstante(k) }, ...ACOES })
 setTimeout(() => B.estudar(), 4000); if (nativoPc) lerPastaPc().then(() => nuvemLogo(500)); else nuvemLogo(500)
 P.boasVindas(janela, fechar, { vazia: !obras.some(o => !o.demo && !o.casa), adicionar, instalar: () => { if (!convite) return false; convite.prompt(); return true } })
 setTimeout(async () => { await datar(); separar() }, 6000); setInterval(() => { N.retomar(elo); rede() }, 15000)

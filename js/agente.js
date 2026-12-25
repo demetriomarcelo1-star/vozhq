@@ -4,6 +4,7 @@
 import * as L from './leitor.js'
 import * as A from './audio.js'
 import * as E from './elenco.js'
+import * as O from './ordens.js'
 import * as IA from './ia.js'
 import { op, guardarOp } from './util.js'
 import { normal, VERSAO } from './guia.js'
@@ -11,7 +12,7 @@ import { estanteDe } from './estantes.js'
 import { faltando, publicada, porExtenso, porPublicacao } from './cronologia.js'
 
 let c = null // o que o Bitoca empresta: obras, buscas, memória e telas
-export const ligar = x => { c = x; L.aoTerminar(async o => { const f = fila(); if (!f.length) return false; const [p, ...r] = f; guardarFila(r); const n = c.obras().find(x => x.id === p); if (!n) return false; await abrir(n, { inicio: true }); return true }) }
+export const ligar = x => { c = x; O.ligar(x, { abrir, controlar, ajustar, trocarVoz, enfileirar, maratona, marcar, TELAS }); L.aoTerminar(async o => { const f = fila(); if (!f.length) return false; const [p, ...r] = f; guardarFila(r); const n = c.obras().find(x => x.id === p); if (!n) return false; await abrir(n, { inicio: true }); return true }) }
 const fila = () => { try { return JSON.parse(localStorage.getItem('vozhq.fila') || '[]') } catch { return [] } }, guardarFila = f => localStorage.setItem('vozhq.fila', JSON.stringify(f.slice(0, 60)))
 const lim = (v, a, b) => Math.min(b, Math.max(a, +v)), por = v => Math.round(v * 100) + '%'
 const semHistoria = () => { throw Error('Nenhuma história está aberta.') }, aberta = () => L.atual() || semHistoria()
@@ -19,13 +20,16 @@ const obraDe = id => c.obras().find(o => o.id === id) || (() => { throw Error('N
 const ficha = o => ({ id: o.id, titulo: o.titulo, serie: o.serie || '', estante: estanteDe(o), publicado: porExtenso(publicada(o)?.d) || '', pagina: o.pagina || 1, paginas: o.total || 0, situacao: o.lido ? 'lido' : o.visto ? 'lendo' : 'nao_lido' })
 const estado = () => { const o = L.atual(), d = L.depurar(); return { versao: VERSAO, aberto: o ? { ...ficha(o), pagina: d.n, tocando: !!d.tocando, elenco: Object.entries(o.elenco || {}).slice(0, 40).map(([n, p]) => n + ': voz ' + p.voz) } : null, volume: por(op.volume ?? 1), ritmo: op.ritmo, trilha: por(op.trilha || 0), titulos: c.obras().length, fila: fila().map(id => c.obras().find(o => o.id === id)?.titulo).filter(Boolean) } }
 
+let mostrar = () => {}
+export const aoAndar = f => { mostrar = f }
 async function abrir(o, { pagina, inicio, dublar = true } = {}) {
   const p = inicio ? 1 : pagina ? lim(pagina, 1, o.total || 9999) : o.lido ? 1 : o.pagina || 1
-  await c.acoes.abrir(o, p, inicio || pagina ? 0 : o.fala || 0); if (L.atual()?.id !== o.id) throw Error('O arquivo de ' + o.titulo + ' não abriu neste aparelho.')
+  const antes = [o.pagina, o.fala]; mostrar('Abrindo ' + o.titulo); await c.acoes.abrir(o, p, inicio || pagina ? 0 : o.fala || 0)
+  if (L.atual()?.id !== o.id) { [o.pagina, o.fala] = antes; L.salvarObra(o).catch(() => {}); throw Error(`Achei ${o.titulo}, mas não abriu. ${L.motivo() || 'O arquivo não está neste aparelho'}`.replace(/\.?$/, '.')) }
   if (dublar && !L.depurar().tocando) L.rodar(); if (!dublar && L.depurar().tocando) L.parar()
   return `Abri ${o.titulo}, página ${p}` + (dublar ? ', dublando' : '')
 }
-const TELAS = { ajustes: 'os ajustes', nuvem: 'a nuvem', meudrive: 'o seu Drive', personagens: 'os personagens', dicionario: 'o dicionário', fonemas: 'os fonemas', historico: 'o histórico', novidades: 'as novidades', ajuda: 'o guia', adicionar: 'a tela de adicionar', repetidas: 'a busca de repetidas', receber: 'a tela de receber' }
+const TELAS = { ajustes: 'os ajustes', nuvem: 'a nuvem', meudrive: 'o seu Drive', personagens: 'os personagens', dicionario: 'o dicionário', fonemas: 'os fonemas', historico: 'o histórico', novidades: 'as novidades', ajuda: 'o guia', adicionar: 'a tela de adicionar', repetidas: 'a busca de repetidas', receber: 'a tela de receber', vozes: 'as vozes', aparelhos: 'os seus aparelhos', compartilhar: 'a tela de compartilhar' }
 async function controlar(acao, pagina) {
   const o = aberta(), d = L.depurar()
   if (acao === 'pausar') { L.parar(); return 'Pausei' }
@@ -35,7 +39,7 @@ async function controlar(acao, pagina) {
   if (acao === 'repetir_fala') { L.parar(); L.rodar(); return 'Repetindo a fala' }
   const p = acao === 'proxima_pagina' ? d.n + 1 : acao === 'pagina_anterior' ? d.n - 1 : +pagina
   if (!(p >= 1 && p <= o.total)) throw Error(`Essa página não existe: ${o.titulo} vai de 1 a ${o.total}.`)
-  await L.irPagina(p, 0, !!d.tocando); return 'Fui para a página ' + p
+  L.irPagina(p, 0, !!d.tocando).catch(e => console.warn(e)); return 'Fui para a página ' + p
 }
 function ajustar({ volume, ritmo, trilha }) {
   const f = []
@@ -56,12 +60,12 @@ function enfileirar(ids) { const os = [...new Set(ids)].map(obraDe); guardarFila
 const T = (tipo, d, x) => ({ type: tipo, description: d, ...x }), txt = (d, x) => T('string', d, x), num = d => T('number', d), sim = d => T('boolean', d), ids = d => T('array', d, { items: { type: 'string' } })
 const F = {
   ver_estado: ['Vê o que está aberto e tocando, a página, o elenco, volume, ritmo, trilha e fila.', {}, [], () => estado(), 1],
-  buscar_titulos: ['Procura HQs, livros e documentos na estante. Sem consulta, lista tudo em ordem de publicação.', { consulta: txt('Nome, série ou número'), estante: txt('Filtro', { enum: ['hq', 'livro', 'doc'] }), situacao: txt('Filtro', { enum: ['nao_lido', 'lendo', 'lido'] }), limite: num('Máximo, até 60') }, [], a => { let l = a.consulta ? c.acharObras(a.consulta).map(x => x.o) : porPublicacao(c.obras().filter(o => !o.demo)); l = l.map(ficha).filter(o => (!a.estante || o.estante === a.estante) && (!a.situacao || o.situacao === a.situacao)); return { total: l.length, titulos: l.slice(0, lim(a.limite || 20, 1, 60)) } }, 1],
+  buscar_titulos: ['Procura HQs, livros e documentos na estante. Sem consulta, lista tudo em ordem de publicação.', { consulta: txt('Nome, série ou número'), estante: txt('Filtro', { enum: ['hq', 'livro', 'doc'] }), situacao: txt('Filtro', { enum: ['nao_lido', 'lendo', 'lido'] }), limite: num('Máximo, até 60') }, [], a => { let l = a.consulta ? (l => l.length ? l : c.acharObras(a.consulta))(O.titulos(a.consulta)).map(x => x.o) : porPublicacao(c.obras().filter(o => !o.demo)); l = l.map(ficha).filter(o => (!a.estante || o.estante === a.estante) && (!a.situacao || o.situacao === a.situacao)); return { total: l.length, titulos: l.slice(0, lim(a.limite || 20, 1, 60)) } }, 1],
   abrir_titulo: ['Abre um título e começa a dublar. Use o id de buscar_titulos.', { id: txt('id'), pagina: num('Página; vazio retoma de onde parou'), dublar: sim('Falso só mostra a página') }, ['id'], a => abrir(obraDe(a.id), a)],
   controlar_leitura: ['Comanda a história aberta.', { acao: txt('Ação', { enum: ['pausar', 'continuar', 'proxima_fala', 'fala_anterior', 'repetir_fala', 'proxima_pagina', 'pagina_anterior', 'ir_para_pagina', 'sair'] }), pagina: num('Só para ir_para_pagina') }, ['acao'], a => controlar(a.acao, a.pagina)],
   ajustar: ['Muda volume, ritmo da fala ou trilha sonora.', { volume: num('0 a 150'), ritmo: num('0.8 lento a 1.3 rápido'), trilha: num('0 a 100') }, [], ajustar],
   montar_fila: ['Monta a fila: ao terminar um título, o próximo abre sozinho. Lista vazia limpa. Não abre o primeiro.', { ids: ids('ids na ordem de leitura') }, ['ids'], a => enfileirar(a.ids || [])],
-  marcar_lido: ['Marca título como lido ou não lido.', { id: txt('id'), lido: sim('Verdadeiro = lido') }, ['id', 'lido'], async a => { const o = obraDe(a.id); o.lido = !!a.lido; await L.salvarObra(o); c.acoes.redesenhar(); return `Marquei ${o.titulo} como ${o.lido ? 'lido' : 'não lido'}` }],
+  marcar_lido: ['Marca título como lido ou não lido.', { id: txt('id'), lido: sim('Verdadeiro = lido') }, ['id', 'lido'], a => marcar(obraDe(a.id), !!a.lido)],
   trocar_voz: ['Troca a voz de um personagem da história aberta. Vozes: ' + E.DUBLADORES.map(d => `${d.nome} (${d.desc})`).join('; '), { personagem: txt('Nome'), voz: txt('Nome da voz') }, ['personagem', 'voz'], a => trocarVoz(a.personagem, a.voz)],
   buscar_cenas: ['Procura falas e cenas nas páginas já lidas pelo app.', { consulta: txt('O que acontece ou é dito'), personagem: txt('Quem fala'), id: txt('Só neste título') }, ['consulta'], a => ({ cenas: c.acharFalas(a.consulta, { obra: a.id, quem: a.personagem }).map(({ d }) => ({ id: d.id, titulo: obraDe(d.id).titulo, pagina: d.p, quem: d.quem, texto: d.texto })) }), 1],
   ler_paginas: ['Devolve as falas já lidas de um título entre duas páginas, para resumir ou responder.', { id: txt('id'), de: num('Página inicial'), ate: num('Página final') }, ['id'], a => { const o = obraDe(a.id), fim = a.ate || o.pagina || 1; return { titulo: o.titulo, falas: c.docs().filter(d => d.id === o.id && d.p >= (a.de || 1) && d.p <= fim).sort((x, y) => x.p - y.p || x.j - y.j).slice(-160).map(d => `[p.${d.p}] ${d.quem}: ${d.texto}`).join('\n').slice(-14000) || 'Ainda não li essas páginas.' } }, 1],
@@ -111,47 +115,14 @@ export async function comIA(pedido, passo) {
   return r
 }
 
-// ───────── comandos no aparelho, sem IA ─────────
-const VERBO = '(?:abr|le[ir]|dubl|toc|continu|retom|paus|par[ae]|v[aá] |volt|avanc|avanç|pul|aument|abaix|baix|diminu|reduz|coloc|coloqu|bot|põe|poe|ponh|lig|deslig|tir|mud|troc|marc|marqu|mostr|procur|busc|fal[ae] |repet|repit|sa[ií]|fech|acel|mais |menos |volume|trilha|guard|aprend|lembr|próxim|proxim|mont|e?steja)'
-/** "abra o Thor, vá para a página 5 e fale mais devagar" → três ordens. Só separa quando todas começam como ordem. */
-export function partes(t) {
-  const m = t.replace(/^(?:ei |oi |ol[áa] )?bitoca[, ]+/i, '').replace(/[.!]+$/, '')
-  if (/^(?:aprend|lembr|guard|anot|decor|quando eu)|\?\s*$/i.test(m)) return null
-  const l = m.split(new RegExp(`\\s*(?:[,;.]\\s*(?:e\\s+)?(?:depois\\s+|em seguida\\s+|ent[ãa]o\\s+)?|\\s+e\\s+(?:depois\\s+|em seguida\\s+|ent[ãa]o\\s+)?|\\s+depois\\s+)(?=${VERBO})`, 'i')).map(s => s.trim()).filter(Boolean)
-  return l.length > 1 && l.length < 9 && l.every(s => new RegExp('^' + VERBO, 'i').test(s)) ? l : null
-}
-/** Uma ordem direta. Devolve null quando não é com ele, e a conversa normal assume. */
-export async function comando(cru) {
-  const q = normal(cru).replace(/[?!.]+$/, '').replace(/^(?:ei |oi |ola )?bitoca[, ]+/, '').replace(/^(?:por favor|pode|voce pode|quero que voce|eu quero que voce) /, '').replace(/ (?:por favor|pra mim|para mim)$/, '').trim(); let m
-  const ok = t => ({ t: t + '.', feito: true }), faz = async f => { try { return ok(await f()) } catch (e) { return { t: e.message, falhou: true } } }
-  if (/^como|^o que|^quem|^qual|^quando|^onde|^por que/.test(q)) return null
-  if (/^(?:paus\w*|par[ae]r?)(?: (?:a |de |o )?(?:leitura|dublagem|ler|falar|dublar|historia|livro|audio))?$/.test(q)) return faz(() => controlar('pausar'))
-  if (/^(?:continu\w*|dubl\w*|toc\w*|play|volt\w* a (?:ler|dublar))(?: (?:a |de )?(?:leitura|dublagem|ler|historia|onde parou))?$/.test(q) && L.atual()) return faz(() => controlar('continuar'))
-  if (/(?:proxim\w+|pul\w+|avanc\w+)(?: (?:a|uma|para a|pra))? (?:proxima )?fala$|^proxima fala$/.test(q)) return faz(() => controlar('proxima_fala'))
-  if (/fala anterior$|^volt\w* (?:uma |a )?fala$/.test(q)) return faz(() => controlar('fala_anterior'))
-  if (/^(?:repet\w*|repit\w*)(?: (?:a |essa |esta )?(?:ultima )?(?:fala|frase|isso))?$/.test(q)) return faz(() => controlar('repetir_fala'))
-  if (/^(?:(?:va|ir|passa\w*|avanc\w*|pul\w*|vir\w*) (?:para |pra )?(?:a )?(?:proxima )?pagina|proxima pagina)$/.test(q)) return faz(() => controlar('proxima_pagina'))
-  if (/^volt\w* (?:uma |a )?pagina$|^(?:va para a )?pagina anterior$/.test(q)) return faz(() => controlar('pagina_anterior'))
-  if (m = q.match(/^(?:va|ir|vai|pul\w*|volt\w*|abr\w*|avanc\w*)(?: (?:para|pra|na|ate))?(?: a)? pagina (\d+)$/)) return faz(() => controlar('ir_para_pagina', +m[1]))
-  if (/^(?:sai\w*|sair|fech\w*)(?: (?:da |do |a |o )?(?:leitura|historia|livro|revista|hq|leitor))?$|^volt\w* (?:para |pra |ao |a )?(?:a |o )?(?:estante|inicio|biblioteca)$/.test(q)) return L.atual() ? faz(() => controlar('sair')) : ok('Você já está na estante')
-  if (m = q.match(/trilha\D*(\d{1,3})/)) return faz(() => ajustar({ trilha: +m[1] }))
-  if (m = q.match(/(?:mud|troc|coloc|coloqu|bot|ponh)\w* a voz (?:do |da |de )?(.+?) (?:para|pra|pela|pelo|por|como)(?: a voz)?(?: do| da| de| a| o)? ([a-z]+)$/)) return faz(() => trocarVoz(m[1], m[2]))
-  if (m = q.match(/^(?:marc|marqu)\w* (.+?) como (nao )?lid[oa]$/)) { const l = c.acharObras(m[1]); return !l.length ? { t: `Não achei “${m[1]}” na estante.`, falhou: true } : l.length > 1 && l[1].s >= l[0].s ? { t: 'Achei mais de um. Diga o número ou o nome completo.', cs: l.slice(0, 5).map(x => c.cartao(x.o)), falhou: true } : faz(() => F.marcar_lido[3]({ id: l[0].o.id, lido: !m[2] })) }
-  if (m = q.match(/^(?:mont\w*|coloc\w*|coloqu\w*|faz\w*|cri\w*)(?: uma| a| na)? fila (?:de |com |do |da |dos |das )*(.+)$/)) { const l = porPublicacao(c.acharObras(m[1]).map(x => x.o)).filter(o => !o.demo); if (!l.length) return { t: `Não achei “${m[1]}” na estante.`, falhou: true }; return faz(async () => { const t = await abrir(l[0], { inicio: true }); guardarFila(l.slice(1).map(o => o.id)); return `${t}. Depois dele, ${l.length > 1 ? `seguem mais ${l.length - 1} na ordem` : 'não há outro'}` }) }
-  if (/^(?:limp|esvazi|apag|cancel)\w* a fila$/.test(q)) return faz(() => { guardarFila([]); return 'Fila vazia' })
-  if (m = q.match(/^(?:abr\w*|le(?:r|ia)|dubl\w*|toc\w*|retom\w*|continu\w*)\s+(?:a |o |hq |revista |livro |documento )*(.+?)(?:,? (?:na|da|a partir da) pagina (\d+))?$/)) {
-    const tela = Object.keys(TELAS).find(k => normal(TELAS[k]).replace(/^(?:os?|as?) (?:seu )?/, '') === m[1].replace(/^(?:meu |minha )/, '')); if (tela) return faz(() => F.abrir_tela[3]({ tela }))
-    const l = c.acharObras(m[1]).filter(x => x.s >= .6); if (!l.length) return null
-    const igual = l.filter(x => normal(x.o.titulo) === m[1]); if (igual.length !== 1 && l[1] && l[1].s > l[0].s - .2) return { t: 'Achei mais de um. Qual deles?', cs: l.slice(0, 5).map(x => c.cartao(x.o)), falhou: true }
-    return faz(() => abrir((igual[0] || l[0]).o, { pagina: +m[2] || 0 }))
-  }
-  return null
-}
+// ───────── comandos no aparelho, sem IA: quem entende é o ordens.js ─────────
+async function maratona(l) { const t = await abrir(l[0], { inicio: true }); guardarFila(l.slice(1).map(o => o.id)); return `${t}. Depois ${l.length > 2 ? `seguem mais ${l.length - 1}, na ordem` : l.length > 1 ? 'vem ' + l[1].titulo : 'não há outro'}` }
+async function marcar(o, lido) { o.lido = lido; await L.salvarObra(o); c.acoes.redesenhar(); return `Marquei ${o.titulo} como ${lido ? 'lido' : 'não lido'}` }
 /** Executa várias ordens em sequência. Se uma não dá certo, para nela e conta o que já fez. */
-export async function emSequencia(l, passo, sozinho) {
+export async function emSequencia(l, passo, um) {
   const eu = ++vez, r = { t: '', cs: [], feitos: [] }
   for (const [k, p] of l.entries()) {
-    const x = await comando(p) || await sozinho(p); if (eu !== vez) return { ...r, t: 'Parei aqui.' }
+    const x = await um(p); if (eu !== vez) return { ...r, t: 'Parei aqui.' }
     if (x.falhou || x.cs?.length || !x.feito && x.op?.length) { r.t = (r.feitos.length ? `Fiz ${r.feitos.length} de ${l.length}. ` : '') + x.t; r.cs = x.cs || []; r.op = x.op; return r }
     r.feitos.push(x.t.replace(/\.$/, '')); passo?.(x.t); if (k < l.length - 1) await new Promise(ok => setTimeout(ok, 60))
   }

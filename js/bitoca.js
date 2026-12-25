@@ -7,6 +7,7 @@ import * as A from './audio.js'
 import * as IA from './ia.js'
 import * as S from './saber.js'
 import * as AG from './agente.js'
+import * as O from './ordens.js'
 import * as DC from './diccao.js'
 import { VERSAO, NOVIDADES, GUIA, normal } from './guia.js'
 import { natural } from './arquivos.js'
@@ -22,7 +23,7 @@ const NOVA = () => ({ fatos: [], cliques: {}, termos: {}, estudadas: 0, saber: {
 let mem = NOVA(), obrasDe = () => [], acoes = {}
 const guardar = () => banco.salvar('geral', 'bitoca', mem).catch(e => console.warn('memória do Bitoca', e))
 export const memoria = () => mem
-export async function restaurar(m) { if (!m) return; const ja = new Set(mem.fatos.map(f => f.q)); mem.fatos.push(...(m.fatos || []).filter(f => f?.q && f?.r && !ja.has(f.q))); mem.cliques = { ...m.cliques, ...mem.cliques }; mem.saber = { ...m.saber, ...mem.saber }; mem.nao = { ...m.nao, ...mem.nao }; mem.usos = { ...m.usos, ...mem.usos }; await guardar() }
+export async function restaurar(m) { if (!m) return; const ja = new Set(mem.fatos.map(f => f.q)); mem.fatos.push(...(m.fatos || []).filter(f => f?.q && f?.r && !ja.has(f.q))); mem.cliques = { ...m.cliques, ...mem.cliques }; mem.ordens = { ...m.ordens, ...mem.ordens }; mem.saber = { ...m.saber, ...mem.saber }; mem.nao = { ...m.nao, ...mem.nao }; mem.usos = { ...m.usos, ...mem.usos }; await guardar() }
 
 // ───────── estudo: lê os roteiros prontos e monta o índice ─────────
 let docs = [], df = new Map(), juntos = new Map(), gente = new Map(), vistos = new Map(), estudando = null
@@ -143,15 +144,31 @@ const temAlgum = s => new RegExp('(?<![a-z])(?:' + s + ')(?![a-z])')
 
 const temIA = () => IA.disponivel() && navigator.onLine
 /** O agente: primeiro as ordens diretas, na hora; depois a IA, se estiver ligada; senão, a conversa do aparelho. */
-export async function responder(texto, passo) {
-  const cru = texto.trim(); if (esperandoAula) return sozinho(texto); await estudar()
-  if (/^(?:ligar|ativar|conectar|usar)(?: o| a)? (?:cérebro|cerebro|ia|gemini|inteligência artificial)/i.test(cru)) { acoes.cerebro(); return { t: 'Abri os ajustes no lugar certo. Crie a chave, cole e toque em Conectar.' } }
+let pendente = null // a última pergunta "Qual deles?" ou os botões da última resposta
+export async function responder(texto, passo) { const antes = pendente; pendente = null; const r = await decidir(texto, passo, antes); if (r && (r.cs?.length || r.op?.length)) pendente = { obras: (r.falhou ? r.cs || [] : []).map(x => obrasDe().find(o => o.id === x.capa)).filter(Boolean), pag: r.pag, op: r.op }; return r }
+const executar = t => typeof t === 'function' ? t() : responder(t)
+async function decidir(texto, passo, antes) {
+  const cru = arrumar(texto.trim()); if (esperandoAula) return sozinho(texto); await estudar(); const q = O.limpar(cru); let m
+  if (antes?.obras.length) { const o = O.resposta(q, antes.obras); if (o) return O.abrirEste(o, antes.pag) }
+  if (antes?.op?.length && /^(?:sim|isso|isso mesmo|quero|pode|pode ser|claro|ok|e isso)$/.test(normal(cru).replace(/[.!]+$/, ''))) return executar(antes.op[0][1])
+  if (/^(?:nao|nao era isso|errado|deixa|deixa pra la|cancela)$/.test(normal(cru).replace(/[.!]+$/, ''))) return { t: antes ? 'Certo. Me diga de outro jeito o que você quer.' : 'Tudo bem.' }
+  if (/^(?:ligar|ativar|conectar|usar)(?: o| a)? (?:cérebro|cerebro|ia|gemini|inteligência artificial)/i.test(cru)) { acoes.cerebro(); return { t: 'Abri os ajustes no lugar certo. Crie a chave, cole e toque em Conectar.', feito: true } }
   if (/^(?:como|onde) .*(?:cérebro|cerebro|chave|gemini)|virar agente/i.test(cru)) return cerebroGuia()
-  const l = AG.partes(cru); if (!l) { const x = await AG.comando(cru); if (x && !(x.falhou && temIA())) return x }
+  // ensinar uma ordem: "quando eu disser chega de papo, pause"
+  if (m = cru.match(/^quando eu (?:disser|falar|pedir|mandar) ["“]?(.+?)["”]?\s*,\s*(?:você |é para |é pra |faça |faz )*(.+)$/i)) { const f = O.limpar(m[2]); if (O.eOrdem(f)) { (mem.ordens ||= {})[O.limpar(m[1])] = m[2]; await guardar(); return { t: `Aprendi. Quando você disser “${m[1]}”, eu faço: ${m[2]}.` } } }
+  const sabida = mem.ordens?.[q]; if (sabida) return um(sabida)
+  const l = O.partes(cru); if (!l) { const x = await O.comando(cru, q); if (x && !(x.falhou && temIA())) return comRecuo(x, cru) }
   let aviso = ''
   if (temIA()) try { return await AG.comIA(cru, passo) } catch (e) { if (e.parado) return { t: 'Parei.', feitos: e.r.feitos }; console.warn('agente', e); if (e.r?.feitos.length) return { t: `Fiz uma parte e parei: ${e.message}.`, feitos: e.r.feitos }; aviso = e.message + '. Respondi sem ela.' }
-  const r = l ? await AG.emSequencia(l, passo, sozinho) : await sozinho(texto); return aviso && r ? { ...r, aviso } : r
+  const r = l ? await AG.emSequencia(l, passo, um) : await um(cru); return aviso && r ? { ...r, aviso } : r
 }
+/** Uma ordem ou uma pergunta. Ordem que ele não conhece nunca vira pesquisa nem palpite. */
+async function um(t) { const q = O.limpar(arrumar(t)), x = await O.comando(t, q); if (x) return comRecuo(x, t); if (O.eOrdem(q) && !/^(?:procur|busc|busq|ach|encontr)|memoria|ensinei/.test(q)) return naoEntendi(t); return sozinho(t) }
+function naoEntendi(cru) {
+  const q = O.limpar(cru), l = O.parecidas(q), usar = f => async () => { const r = await O.comando(f); if (r?.feito) { (mem.ordens ||= {})[q] = f; await guardar() } return r }
+  return { t: l.length ? 'Não entendi bem, então não mexi em nada. Você quis dizer:' : 'Não entendi essa ordem, então não mexi em nada. Pode dizer de outro jeito?', falhou: true, op: [...l.map(f => [f[0].toUpperCase() + f.slice(1), usar(f)]), ['Ver o que eu faço', () => oQueFaco()]] }
+}
+const comRecuo = (x, cru) => x.feito && !x.op ? { ...x, op: [['Não era isso', async () => { delete mem.ordens?.[O.limpar(cru)]; await guardar(); const r = naoEntendi(cru); return { ...r, t: 'Desculpe. O que você queria era:' } }]] } : x
 const cerebroGuia = () => ({ t: 'Comandos diretos eu já executo. Para entender qualquer pedido e planejar sozinho, eu uso o Gemini, do Google, com uma chave sua.', op: [['Ligar o cérebro de IA', () => { acoes.cerebro() }]] })
 async function sozinho(texto) {
   const cru = arrumar(texto.trim()), q = normal(cru).replace(/[?!.]+$/, '').replace(/^(?:ei |oi |ola |e ai )?bitoca[, ]+/, ''), aberta = L.atual(); await estudar(); let m
@@ -196,8 +213,9 @@ async function sozinho(texto) {
   // cenas, revistas e ajuda disputam pela melhor pontuação
   const cena = /onde|quando|cena|pagina|quem (?:disse|diz|fal|grit|quebr|destr|mat|salv)|em que|momento|fala em que/.test(q), nesta = /nest|dest|aqui|atual/.test(q) && aberta?.id
   let quem = ''; for (const n of gente.keys()) if (new RegExp('(?:^| )' + normal(n) + ' (?:diz|disse|fala|falou|grita|gritou)').test(q)) quem = n
-  if (!cena || S.temTema(q) && !nesta) { await S.carregar(mem.saber); const m = S.achar(q); if ((m || foco) && (S.temTema(q) || m?.exato && !acharObras(q).length)) { const w = await sobreAlgo(cru); if (w) return w } }
-  const fs = acharFalas(quem ? q.replace(normal(quem), '') : q, { obra: nesta, quem }), os = acharObras(q), gs = acharAjuda(q)
+  const citado = cena && [...gente.keys()].some(n => n !== 'Narrador' && new RegExp('(?:^| )' + normal(n).replace(/[^a-z0-9 -]/g, '') + '(?: |$)').test(q))
+  if (!cena || S.temTema(q) && !nesta && !(citado && !S.achar(q))) { await S.carregar(mem.saber); const m = S.achar(q); if ((m || foco) && (S.temTema(q) || m?.exato && !acharObras(q).length)) { const w = await sobreAlgo(cru); if (w) return w } }
+  const fs = acharFalas(quem ? q.replace(normal(quem), '') : q, { obra: nesta, quem }), os = O.titulos(q).map(x => ({ o: x.o, s: 1 })), gs = /^quem (?:e|foi|era|sao) /.test(q) ? [] : acharAjuda(q)
   if (fs.length && (cena || fs[0].s > .8 && !(os[0]?.s > .8))) return cenas(fs, q)
   if (os[0]?.s > .6) return { t: os.length === 1 ? 'É esta?' : `Achei ${pl(os.length, 'título', 'títulos')}.`, cs: os.slice(0, 6).map(x => cartaoObra(x.o)), op: os.length > 6 ? [['Ver todos na estante', () => acoes.buscar(cru)]] : null }
   if (gs[0]?.s > .75) return guia(gs)
@@ -208,7 +226,7 @@ async function sozinho(texto) {
   return { t: (S.ligada() && S.emPausa() ? 'Não tenho isso guardado, e a Wikipédia não respondeu agora. Pergunte de novo daqui a um minuto.' : navigator.onLine ? 'Essa eu ainda não sei.' : 'Essa eu ainda não sei, e sem internet não consigo pesquisar.') + (cena && naoLidas ? ` Só procuro cenas em páginas já lidas pelo app: estudei ${mem.estudadas} até agora.` : ''), op: [['Ensinar a resposta', () => { esperandoAula = cru; return { t: `Sou todo ouvidos. O que devo responder para “${cru}”?` } }], ...(naoLidas && cena ? [['Estudar a coleção', () => acoes.estudarColecao()]] : []), ['Abrir o guia', () => acoes.ajuda()]] }
 }
 function pronuncia(a, b) { const ps = L.minhasPronuncias().filter(p => p[0].toLowerCase() !== a.toLowerCase()); localStorage.setItem('vozhq.pron', JSON.stringify([[a, b], ...ps])); L.recarregarPronuncias() }
-async function ensinar(q, r) { mem.fatos = mem.fatos.filter(f => parecido(f.q, q) < .95); mem.fatos.push({ q, r, em: Date.now() }); await guardar(); return { t: `Aprendi. Quando perguntarem sobre “${q}”, eu respondo: “${r}”.` } }
+async function ensinar(q, r) { mem.fatos = mem.fatos.filter(f => parecido(f.q, q) < .95); mem.fatos.push({ q, r, em: Date.now() }); await guardar(); return { t: q === r ? `Aprendi: ${r}.` : `Aprendi. Quando perguntarem sobre “${q}”, eu respondo: “${r}”.` } }
 function ritmo(k) { op.ritmo = Math.round(Math.min(1.3, Math.max(.8, op.ritmo * k)) * 100) / 100; guardarOp(); $('velocidade').textContent = String(op.ritmo).replace('.', ',') + '×'; return { t: `Ritmo em ${String(op.ritmo).replace('.', ',')}×. Vale a partir da próxima fala.` } }
 const guia = gs => { const g = gs[0].g; return { t: g.t + '. ' + (g.p || ''), li: g.passos, op: [...(g.acao ? [['Me leva lá', () => acoes[g.acao]()]] : []), ...gs.slice(1, 3).filter(x => x.s > gs[0].s * .6).map(x => [x.g.t, () => { aprenderClique('guia:' + x.g.id); return guia([x]) }])] } }
 function cenas(fs, q) { return { t: fs.length === 1 ? 'Encontrei a cena.' : 'Encontrei estas cenas, a mais provável primeiro.', cs: fs.map(({ d }) => { const o = obrasDe().find(o => o.id === d.id); return o && { capa: o.id, t: `${d.quem}: “${d.texto.length > 130 ? d.texto.slice(0, 128) + '…' : d.texto}”`, s: `${o.titulo}, página ${d.p}`, fazer: () => { aprenderClique(d.k, q); acoes.abrir(o, d.p, d.j) } } }).filter(Boolean) } }
@@ -248,7 +266,7 @@ function balao(r) {
   if (r.fatos?.length) n.append(el('ul', { class: 'fatos' }, r.fatos.map(f => el('li', {}, el('span', {}, f.r), el('button', { class: 'ic', 'aria-label': 'Esquecer: ' + f.r, onclick: async e => { mem.fatos = mem.fatos.filter(x => x !== f); await guardar(); e.target.closest('li').remove() } }, icone('x'))))))
   if (/^https:/.test(r.fonte)) n.append(el('a', { class: 'fonte', href: r.fonte, target: '_blank', rel: 'noopener noreferrer' }, 'Fonte: Wikipédia, CC BY-SA'))
   for (const c of r.cs || []) { const im = el('img', { alt: '' }); capaDe(c.capa).then(u => u && (im.src = u)); n.append(el('button', { class: 'achado', onclick: () => { c.fazer(); if (innerWidth < 820) fecharPainel() } }, im, el('span', {}, el('b', {}, c.t), el('small', {}, c.s || '')))) }
-  if (r.op?.length) n.append(el('div', { class: 'fichas' }, r.op.map(([t, f]) => el('button', { onclick: async e => { e.target.closest('.fichas').remove(); const x = await f(); if (x?.t) dizer(x) } }, t)))); if (r.sug) n.append(el('div', { class: 'fichas' }, r.sug.map(s => el('button', { onclick: () => enviar(s) }, s)))); return n
+  if (r.op?.length) n.append(el('div', { class: 'fichas' }, r.op.map(([t, f]) => el('button', { onclick: async e => { e.target.closest('.fichas').remove(); const x = await (typeof f === 'string' ? responder(f) : f()); if (x?.t) dizer(x, !(x.feito && L.depurar().tocando)) } }, t)))); if (r.sug) n.append(el('div', { class: 'fichas' }, r.sug.map(s => el('button', { onclick: () => enviar(s) }, s)))); return n
 }
 // ───────── voz do Bitoca ─────────
 export const vozDele = () => localStorage.getItem('vozhq.bitocaquem') || 'gael'
@@ -275,14 +293,15 @@ let nesta = 0
 export async function enviar(t) {
   t = t.trim(); if (!t) return; const eu = ++nesta; AG.interromper(); calar(); A.ligar(); ultima = t; $('conversa').append(el('div', { class: 'msg eu' }, t)); $('pergunta').value = ''
   const txt = el('span', {}, 'Pensando'), p = el('div', { class: 'msg dele pensando' }, txt, el('button', { class: 'pararia', onclick: () => AG.interromper() }, 'Parar')); $('conversa').append(p); p.scrollIntoView({ block: 'nearest' }); let r
-  try { r = await responder(t, s => { txt.textContent = s; p.scrollIntoView({ block: 'nearest' }) }) } catch (e) { console.error(e); r = { t: 'Dei um curto aqui. Tenta perguntar de outro jeito?' } }
+  const andou = s => { txt.textContent = s; p.scrollIntoView({ block: 'nearest' }) }; AG.aoAndar(andou)
+  try { r = await responder(t, andou) } catch (e) { console.error(e); r = { t: 'Dei um curto aqui. Tenta perguntar de outro jeito?' } }
   p.remove(); if (!r) return; const agiu = r.feito || r.feitos?.length, tocando = L.depurar().tocando; dizer(r, eu === nesta && !(agiu && tocando)); if (agiu && L.atual() && innerWidth < 820 && !r.cs?.length) { recado(r.feitos?.length ? r.feitos.join('. ') + '.' : r.t, 4500); fecharPainel() }
 }
 export function abrirPainel() { $('bitoca').hidden = false; if (falarAlto && !A.estado.vozPronta) A.aquecer().catch(() => {}); document.body.classList.add('combitoca'); if (!$('conversa').children.length) estudar().then(() => { const nova = localStorage.getItem('vozhq.bitocaversao') !== VERSAO; dizer({ t: nova ? `Oi, eu sou o Bitoca! Acho revistas e cenas, executo os seus comandos e converso sobre Marvel, DC e cinema. Pode mandar mais de um de uma vez: “abra o Thor e fale mais devagar”. Já li o guia da versão ${VERSAO}.` : saudacao(), sug: sugestoes() }, false); localStorage.setItem('vozhq.bitocaversao', VERSAO) }); if (innerWidth > 820) $('pergunta').focus() }
 export function fecharPainel() { calar(); $('bitoca').hidden = true; document.body.classList.remove('combitoca') }
 export async function iniciar({ obras, capa, ...a }) {
   obrasDe = obras; capaDe = async id => { const o = obras().find(o => o.id === id); return o ? capa(o) : '' }; acoes = { ...a, bitoca: () => dizer({ t: 'Estou aqui! Pode perguntar.', sug: sugestoes() }) }; mem = { ...NOVA(), ...await banco.ler('geral', 'bitoca') }
-  AG.ligar({ obras, acoes, acharObras: q => acharObras(normal(q)), acharFalas: (q, o) => acharFalas(normal(q), o), docs: () => docs, sobre: q => sobreAlgo(q), ajuda: q => acharAjuda(normal(q)), fatos: () => mem.fatos, ensinar, cartao: cartaoObra, pronuncia })
+  AG.ligar({ obras, acoes, acharObras: q => acharObras(normal(q)), acharFalas: (q, o) => acharFalas(normal(q), o), docs: () => docs, sobre: q => sobreAlgo(q), ajuda: q => acharAjuda(normal(q)), fatos: () => mem.fatos, ensinar, cartao: cartaoObra, pronuncia, resumir, sugerir })
   mem.saber ||= {}; setTimeout(() => S.carregar(mem.saber), 3000); setInterval(() => estudarSozinho().catch(e => console.warn(e)), 9e4); $('versaoBitoca').textContent = 'Guia da versão ' + VERSAO; $('caraBitoca').append(cara()); $('abrirBitoca').prepend(cara()); $('bBitoca').prepend(cara())
   $('abrirBitoca').onclick = $('bBitoca').onclick = () => $('bitoca').hidden ? abrirPainel() : fecharPainel(); $('fecharBitoca').onclick = fecharPainel
   $('formBitoca').onsubmit = e => { e.preventDefault(); enviar($('pergunta').value) }

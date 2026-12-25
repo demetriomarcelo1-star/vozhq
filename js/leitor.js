@@ -153,7 +153,11 @@ function acharLugar(o, d) {
   const letras = bl => bl.reduce((s, b) => s + b.s.replace(/[^\p{L}\d]/gu, '').length, 0), alvo = d.linhas.slice(0, o.pagina - 1).reduce((s, x) => s + letras(x), 0); let c = 0, p = 1
   for (const x of d.paginas) { const k = letras(x); if (c + k > alvo) break; c += k; p++ } o.pagina = Math.min(p, d.total); o.fala = 0
 }
+let falhou = ''
+/** Por que a última história não abriu. */
+export const motivo = () => falhou
 export async function abrir(o, arquivo, sair) {
+  falhou = ''
   aoSair = sair; obra = o; ditas = []; ditaF = null; document.body.classList.add('lendo'); leitor.hidden = false; $('estante').hidden = true
   $('obraTitulo').textContent = o.titulo; situar('Abrindo'); esperar('Abrindo a obra'); falas = []; desenharRoteiro(); $('legenda').hidden = true; leitor.classList.remove('limpo')
   A.ligar(); A.aquecer().catch(e => console.warn('voz', e)); prepararTexto()
@@ -161,7 +165,7 @@ export async function abrir(o, arquivo, sair) {
     doc = await abrirArquivo(await arquivo()); if (doc.tipo === 'texto') acharLugar(o, doc); o.total = doc.total; o.visto = Date.now()
     $('pagina').max = doc.total; const ehTexto = doc.tipo === 'texto'; folha.hidden = ehTexto; $('prosa').hidden = !ehTexto; $('modo').hidden = ehTexto
     await irPagina(Math.min(o.pagina || 1, doc.total), o.fala || 0)
-  } catch (e) { console.error(e); esperar(); recado('Não consegui abrir: ' + (e.message || e), 6000); sairLeitor() }
+  } catch (e) { console.error(e); esperar(); falhou = e.message || String(e); recado('Não consegui abrir: ' + falhou, 6000); await sairLeitor() }
 }
 export async function sairLeitor() {
   parar(); vez++; A.tocarTrilha(null); if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
