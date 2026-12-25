@@ -61,9 +61,9 @@ export async function abrir(file) {
   if (IMG.test(file.name)) return { tipo: 'imagem', total: 1, pintar: (n, c, a) => pintarImagem(file, c, a), fechar() {} }
   const texto = e === 'epub' ? await epub(file) : e === 'docx' ? await docx(file) : e === 'fb2' ? fb2(await ler(file)) : /^html?$/.test(e) ? html(await ler(file)) : ['txt', 'md'].includes(e) ? simples(await ler(file)) : null
   if (!texto) throw Error('Formato ainda não suportado.')
-  const { capa, blocos } = texto, paginas = paginar(blocos)
+  const { capa, blocos } = texto, linhas = paginar(blocos), paginas = paginar(juntarLinhas(blocos)) // linhas: como o arquivo veio
   if (!paginas.length) throw Error('Nenhum texto legível neste arquivo (pode ter DRM).')
-  return { tipo: 'texto', total: paginas.length, paginas, capa, fechar() {} }
+  return { tipo: 'texto', total: paginas.length, paginas, linhas, capa, fechar() {} }
 }
 async function ler(f) { const b = await f.arrayBuffer(); try { return new TextDecoder('utf-8', { fatal: true }).decode(b) } catch { return new TextDecoder('windows-1252').decode(b) } }
 export async function pintarImagem(blob, c, alvo = 1500) {
@@ -76,7 +76,7 @@ function simples(t) {
   t = t.replace(/\r/g, ''); const ps = /\n\s*\n/.test(t) ? t.split(/\n\s*\n/).map(p => p.replace(/\n(?=[—–-]\s)/g, '\u0001').replace(/\n/g, ' ')).flatMap(p => p.split('\u0001')) : t.split('\n')
   return { blocos: ps.map(limpo).filter(Boolean).map(p => /^#{1,4} /.test(p) || /^(?:cap[íi]tulo|parte|pr[óo]logo|ep[íi]logo)\b.{0,60}$/i.test(p) ? { t: 'h', s: p.replace(/^#+ /, '') } : { t: 'p', s: p.replace(/[*_`]{1,3}(\S)/g, '$1').replace(/(\S)[*_`]{1,3}/g, '$1') }) }
 }
-function doDom(raiz) { const b = []; for (const n of raiz.querySelectorAll('h1,h2,h3,h4,p,li,blockquote>div,div')) { if (n.tagName.toLowerCase() === 'div' && n.querySelector('p,div,h1,h2,h3,li')) continue; const s = limpo(n.textContent); if (s) b.push({ t: /^h/i.test(n.tagName) ? 'h' : 'p', s }) } return b }
+function doDom(raiz) { const b = []; for (const n of raiz.querySelectorAll('h1,h2,h3,h4,p,li,blockquote>div,div')) { if (n.tagName.toLowerCase() === 'div' && n.querySelector('p,div,h1,h2,h3,li')) continue; const h = /^h/i.test(n.tagName), li = n.tagName.toLowerCase() === 'li'; for (const br of n.querySelectorAll('br')) br.replaceWith('\u0001'); for (const x of h ? [n.textContent.replace(/\u0001/g, ' ')] : n.textContent.split('\u0001')) { const s = limpo(x); if (s) b.push({ t: h ? 'h' : 'p', s, ...li && { li } }) } } return b }
 function html(t) { const d = new DOMParser().parseFromString(t, 'text/html'); d.querySelectorAll('script,style,nav').forEach(n => n.remove()); return { blocos: doDom(d.body) } }
 function fb2(t) { const d = new DOMParser().parseFromString(t, 'text/xml'); return { blocos: [...d.querySelectorAll('body title p, body p, body subtitle')].map(n => ({ t: n.closest('title') || n.tagName === 'subtitle' ? 'h' : 'p', s: limpo(n.textContent) })).filter(b => b.s) } }
 async function docx(f) {
@@ -84,6 +84,57 @@ async function docx(f) {
   for (const p of d.getElementsByTagName('w:p')) { const s = limpo([...p.getElementsByTagName('w:t')].map(t => t.textContent).join('')), st = p.getElementsByTagName('w:pStyle')[0]?.getAttribute('w:val') || ''; if (s) b.push({ t: /head|t[íi]tulo|title/i.test(st) ? 'h' : 'p', s }) }
   return { blocos: b }
 }
+// ───── a frase manda, não a linha ─────
+const FECHOU = /[.!?…:;]["”»’')\]]*\s*$/, SIGLA = /(?:^|[\s(])(?:srt?a?|dra?|d|prof[ªa]?|st[oa]?|s|av|exm[oa]|n|art|cap|p[áa]g|vol)\.\s*$/i
+const TRACO = /^\s*[—–-]\s/, MINUSCULA = /^\s*(?:[—–-]\s*)?["“«'‘(]?\p{Ll}/u, ITEM = /^\s*(?:[•·▪◦*]|\(?(?:\d{1,3}|[a-z]|[ivxl]{1,5})[).]\s|[IVXL]{1,5}\s*[–—-]\s)/
+/** A frase ficou aberta no fim deste texto? */
+const aberta = s => !FECHOU.test(s) || SIGLA.test(s)
+/** Cola duas linhas da mesma frase, desfazendo a palavra partida no fim da linha. */
+export function colar(a, b) {
+  a = a.trimEnd(); b = b.trim()
+  if (!/\p{L}-$/u.test(a)) return a + ' ' + b
+  if (/\p{Lu}{2}-$/u.test(a) && /^\p{Lu}{2}/u.test(b) || /(?:^|[^\p{L}])(?:super|ex|vice|p[óo]s|pr[ée]|rec[ée]m|bem|mal|guarda|homem|mulher)-$/iu.test(a) || /(?:^|[^\p{L}])pau-$/iu.test(a) && /^(?:ferro|brasil|mandado|d['’]?[áa]gua)/i.test(b)) return a + b
+  const v = a.match(/([\p{L}]+)-$/u)?.[1] || ''
+  if (/^(?:l[oa]s?|n[oa]s|se|me|te|lhes?|vos)(?!\p{L})/u.test(b) && (/[áéêíôú]$/u.test(v) || !/^l[oa]/.test(b) && (/(?:ou|ava|avam|ia|iam|eu|iu|aram|eram|iram|ei|ando|endo|indo)$/.test(v) || v.length > 4 && /[aei]r$/.test(v)))) return a + b // virou-se, sentar-se, enviá-lo
+  return /^\p{Ll}/u.test(b) ? a.slice(0, -1) + b : a + b
+}
+/** Arquivos que gravam cada linha como se fosse um parágrafo: junta de novo o que é da mesma frase. */
+export function juntarLinhas(blocos) {
+  const ps = blocos.filter(b => b.t === 'p' && !b.li); let quebras = 0; for (let i = 1; i < blocos.length; i++) { const a = blocos[i - 1], b = blocos[i]; if (a.t === 'p' && b.t === 'p' && !a.li && !b.li && a.s.length > 24 && aberta(a.s) && MINUSCULA.test(b.s) && !ITEM.test(b.s)) quebras++ }
+  const tam = ps.map(b => b.s.length).sort((a, b) => a - b), L = tam[Math.floor(tam.length * .9)] || 0, partido = L < 170 && quebras >= 2 && quebras > ps.length * .1, out = []
+  for (let k = 0; k < blocos.length; k++) {
+    const b = blocos[k], a = out.at(-1)
+    if (partido && a && /^\d{1,4}$/.test(b.s) && aberta(a.s) && blocos[k + 1] && MINUSCULA.test(blocos[k + 1].s)) continue // número de página no meio da frase
+    let junta = false
+    if (a && a.t === 'p' && b.t === 'p' && !a.li && !b.li && !ITEM.test(b.s)) {
+      const ab = aberta(a.s), mi = MINUSCULA.test(b.s)
+      if (!partido) junta = ab && mi && a.s.split(' ').length > 4
+      else if (mi) junta = ab ? a.fim >= L * .35 : !TRACO.test(b.s)
+      else if (TRACO.test(b.s)) junta = false
+      else junta = ab ? a.fim >= L * .6 || /(?:^|\s)(?:d[aeo]s?|n[ao]s?|[aeo]s?|com|para|por|que|em|um|uma|seus?|suas?|ao|à)$|,$/i.test(a.s) || SIGLA.test(a.s) : a.fim >= L * .85 && !b.novo
+    }
+    if (junta) { a.s = colar(a.s, b.s); a.fim = b.s.length } else out.push({ ...b, fim: b.s.length })
+  }
+  for (const b of out) { delete b.fim; delete b.li }
+  return out
+}
+/** Fim da frase que começou antes: quantas letras do parágrafo pertencem à página anterior. */
+function restoDaFrase(s) { const r = /[.!?…]+["”»’')\]]*(?=\s|$)/g; let m; while (m = r.exec(s)) { const f = m.index + m[0].length; if (f > 420) return 0; if (!SIGLA.test(s.slice(0, f)) && !/^\s*\p{Ll}/u.test(s.slice(f))) return f } return s.length <= 420 ? s.length : 0 }
+const corpo = ps => ps.filter(p => !(p.s.length < 90 && (p.y1 < .1 || p.y0 > .92)))
+/** A frase que passa de uma página do PDF para a outra: devolve { de, para, n } ou nada. */
+function emenda(a, b) {
+  const x = corpo(a).at(-1), y = corpo(b)[0]; if (!x || !y || x.grande || y.grande || x.s.length < 25 || !aberta(x.s) || ITEM.test(y.s) || Math.abs(x.h - y.h) > x.h * .15) return
+  if (!MINUSCULA.test(y.s) && !(/(?:^|\s)(?:d[aeo]s?|n[ao]s?|[ao]s?|e|com|para|por|que|em|uma?|seus?|suas?|ao|à)$|,$/i.test(x.s) || SIGLA.test(x.s))) return
+  const n = restoDaFrase(y.s); return n ? { de: x, para: y, n } : undefined
+}
+/** Parágrafos da página p com a última frase completa e sem o pedaço que já foi lido na página anterior. */
+export function completarPagina(ant, ps, seg) {
+  const fim = seg && emenda(ps, seg), ini = ant && emenda(ant, ps)
+  if (fim) { const antes = fim.de.s.length; fim.de.s = colar(fim.de.s, fim.para.s.slice(0, fim.n)); fim.de.linhas.at(-1)[4] += fim.de.s.length - antes }
+  if (ini) { const p = ini.para; p.s = p.s.slice(ini.n).trimStart(); let r = ini.n; while (r > 0 && p.linhas.length) { const l = p.linhas[0]; if (l[4] <= r) { r -= l[4] + 1; if (p.linhas.length === 1) break; p.linhas.shift() } else { l[4] -= r; r = 0 } } if (!p.s) ps = ps.filter(x => x !== p) }
+  return ps
+}
+
 async function epub(f) {
   const z = await JSZip.loadAsync(f), xml = async n => new DOMParser().parseFromString(await z.file(n).async('string'), 'text/xml')
   const opfN = (await xml('META-INF/container.xml')).querySelector('rootfile').getAttribute('full-path'), opf = await xml(opfN)
@@ -147,11 +198,17 @@ export function paragrafosPdf(itens) {
   }
   for (const l of linhas) if (l.lista) l.s = l.s.replace(/^(.*?)[\s.…·,_-]*[\s.…·_](\d{1,3})\s*$/, (_, t, n) => t ? t + (/[!?]$/.test(t) ? ' ' : '. ') + 'Página ' + n + '.' : _)
   const ps = [], hs = linhas.map(l => l.h).sort((a, b) => a - b), hm = hs[hs.length >> 1]
+  // página de espaço duplo: a distância normal entre as linhas é grande e não separa parágrafos
+  const larg = linhas.map(l => l.x1 - l.x0).sort((a, b) => a - b)[Math.floor(linhas.length * .9)], vs = []
+  const segue = (a, b) => a.x1 - a.x0 > larg * .6 && aberta(a.s) && MINUSCULA.test(b.s) && !ITEM.test(b.s) // linha cheia, frase aberta: a de baixo continua
+  for (let k = 1; k < linhas.length; k++) { const a = linhas[k - 1], b = linhas[k], v = b.y0 - a.y1; if (v < b.h * 2.6 && v > -b.h && Math.abs(a.h - b.h) < b.h * .22 && !b.lista && a.col === b.col && segue(a, b)) vs.push(v / b.h) }
+  vs.sort((a, b) => a - b); const vao = vs.length > 2 ? Math.max(.95, vs[vs.length >> 1] * 1.35) : .95
   for (const l of linhas) {
     if (/^\s*(?:\d{1,4}|p[áa]g(?:ina)?\.? ?\d+)\s*$/i.test(l.s) && (l.y0 > .9 || l.y1 < .08)) continue
-    const p = ps.at(-1), virou = p && l.col !== undefined && (l.col !== p.col || l.faixa !== p.faixa), novo = !p || (virou ? p.larga || l.larga || p.grande || /[.!?…:"”]\s*$/.test(p.s) : l.y0 - p.y1 > l.h * (l.faixa === undefined ? .95 : .7) || l.y0 < p.y0 - .01 || Math.abs(l.h - p.h) > l.h * (l.faixa === undefined ? .22 : .6) || l.x0 - p.x0 > l.h * .9 && /[.!?…:"”]\s*$/.test(p.s) || /^\s*[—–]/.test(l.s) || l.x0 > p.x1)
+    const p = ps.at(-1), virou = p && l.col !== undefined && (l.col !== p.col || l.faixa !== p.faixa), novo = !p || (virou ? p.larga || l.larga || p.grande || /[.!?…:"”]\s*$/.test(p.s) : l.y0 - p.y1 > l.h * (l.faixa === undefined ? vao : Math.max(.7, vao > .95 ? vao : 0)) && !(!l.lista && l.y0 - p.y1 < l.h * 2.6 && p.ult && segue(p.ult, l) && l.x0 < p.x1) || l.y0 < p.y0 - .01 || Math.abs(l.h - p.h) > l.h * (l.faixa === undefined ? .22 : .6) || l.x0 - p.x0 > l.h * .9 && /[.!?…:"”]\s*$/.test(p.s) || /^\s*[—–]/.test(l.s) && !(aberta(p.s) && MINUSCULA.test(l.s)) || /^\s*-\s/.test(l.s) && !(aberta(p.s) && MINUSCULA.test(l.s)) || l.x0 > p.x1)
     if (novo) ps.push({ s: l.s.trim(), x0: l.x0, x1: l.x1, y0: l.y0, y1: l.y1, h: l.h, col: l.col, faixa: l.faixa, larga: l.larga, grande: l.lista || l.h > hm * (l.faixa === undefined ? 1.35 : 1.7) || !!l.larga && l.s.length < 60, linhas: [[l.x0, l.y0, l.x1, l.y1, l.s.trim().length]] })
-    else { p.s = /\p{Lu}{2}-$/u.test(p.s) && /^\s*\p{Lu}{2}/u.test(l.s) || /(?:^|[^\p{L}])(?:super|ex|vice|p[óo]s|pr[ée]|rec[ée]m|bem|mal|guarda|homem|mulher)-$/iu.test(p.s) ? p.s + l.s.trim() : /\p{L}-$/u.test(p.s) && /^\s*\p{Ll}/u.test(l.s) ? p.s.slice(0, -1) + l.s.trim() : p.s + ' ' + l.s.trim(); if (virou) { p.col = l.col; p.faixa = l.faixa; p.x0 = l.x0; p.x1 = l.x1; p.y0 = l.y0 } p.x0 = Math.min(p.x0, l.x0); p.x1 = Math.max(p.x1, l.x1); p.y1 = l.y1; p.linhas.push([l.x0, l.y0, l.x1, l.y1, l.s.trim().length]) }
+    else { p.s = colar(p.s, l.s); if (virou) { p.col = l.col; p.faixa = l.faixa; p.x0 = l.x0; p.x1 = l.x1; p.y0 = l.y0 } p.x0 = Math.min(p.x0, l.x0); p.x1 = Math.max(p.x1, l.x1); p.y1 = l.y1; p.linhas.push([l.x0, l.y0, l.x1, l.y1, l.s.trim().length]) }
+    ps.at(-1).ult = l
   }
   return ps
 }

@@ -8,9 +8,9 @@ import * as D from './diretor.js'
 import * as A from './audio.js'
 import * as IA from './ia.js'
 import { estanteDe } from './estantes.js'
-import { abrir as abrirArquivo, prosa, paragrafosPdf, qualTroca, ilegivel } from './arquivos.js'
+import { abrir as abrirArquivo, prosa, paragrafosPdf, completarPagina, qualTroca, ilegivel } from './arquivos.js'
 
-const VERSAO_ROTEIRO = 8
+const VERSAO_ROTEIRO = 8, VERSAO_PROSA = 9 // 9: a frase continua na linha e na página seguinte
 let obra = null, doc = null, falas = [], quadros = [], n = 1, i = 0, tocando = false, vez = 0, aoSair = () => {}
 export const atual = () => obra
 const arte = $('arte'), folha = $('folha'), palco = $('palco'), leitor = $('leitor')
@@ -43,9 +43,9 @@ export function roteiroDe(o, d, p, { refazer = false, aviso, lona } = {}) {
   const k = o.id + ':' + p
   if (emCurso.has(k)) return emCurso.get(k)
   const r = filaPag.then(async () => {
-    if (!refazer) { const s = await banco.ler('roteiros', k); if (s && (s.feito === 'texto' ? !qualTroca(s.falas.map(f => f.texto).join(' ')) : s.v === VERSAO_ROTEIRO || ['revisado', 'ia'].includes(s.feito))) { prepararTexto().then(() => estudarPronuncia(s, o)); return s } }
+    if (!refazer) { const s = await banco.ler('roteiros', k); if (s && (s.feito === 'texto' ? s.v === VERSAO_PROSA && !qualTroca(s.falas.map(f => f.texto).join(' ')) : (s.v === VERSAO_ROTEIRO || ['revisado', 'ia'].includes(s.feito)) && !(d.tipo === 'texto' && s.falas.some(f => f.ini !== undefined && f.fim > (d.paginas[p - 1][f.bloco]?.s.length ?? 0))))) { prepararTexto().then(() => estudarPronuncia(s, o)); return s } }
     await prepararTexto(); await reaprender(o)
-    const s = await criarRoteiro(o, d, p, aviso, lona); s.v = VERSAO_ROTEIRO
+    const s = await criarRoteiro(o, d, p, aviso, lona); s.v = s.feito === 'texto' ? VERSAO_PROSA : VERSAO_ROTEIRO
     await banco.salvar('roteiros', k, s); await salvarObra(o); estudarPronuncia(s, o)
     return s
   })
@@ -60,7 +60,8 @@ async function criarRoteiro(o, d, p, aviso, lona) {
   else {
     const itens = d.texto ? await d.texto(p).catch(() => []) : [], letras = itens.reduce((s, x) => s + x.s.length, 0)
     if (letras > 260 && !ilegivel(itens.map(x => x.s).join(' '))) {
-      const ps = paragrafosPdf(itens); o.memoria.prosa ||= { ult: [] }
+      const viz = async k => { if (k < 1 || k > d.total) return; const t = await d.texto(k).catch(() => []); return t.reduce((s, x) => s + x.s.length, 0) > 260 && !ilegivel(t.map(x => x.s).join(' ')) ? paragrafosPdf(t) : undefined }
+      const ps = completarPagina(await viz(p - 1), paragrafosPdf(itens), await viz(p + 1)); o.memoria.prosa ||= { ult: [] }
       falas = prosaNaPagina(ps, o)
       return { falas, quadros: [], feito: 'texto' }
     }
@@ -145,12 +146,19 @@ export const salvarObra = o => { if (o.demo) return banco.salvar('geral', 'demo'
 async function salvarRoteiro() { await banco.salvar('roteiros', obra.id + ':' + n, { v: VERSAO_ROTEIRO, falas, quadros, feito: 'revisado' }) }
 
 // ───────── abrir ─────────
+/** Livro aberto antes de as linhas serem juntadas: as páginas mudaram de tamanho, então procura o mesmo trecho. */
+function acharLugar(o, d) {
+  if (o.juntado) return; o.juntado = true; if ((o.pagina || 1) < 2 || !o.total || o.total !== d.linhas.length || d.linhas.length === d.total) return
+  o.classe ||= o.total >= 60 ? 'livro' : 'doc'
+  const letras = bl => bl.reduce((s, b) => s + b.s.replace(/[^\p{L}\d]/gu, '').length, 0), alvo = d.linhas.slice(0, o.pagina - 1).reduce((s, x) => s + letras(x), 0); let c = 0, p = 1
+  for (const x of d.paginas) { const k = letras(x); if (c + k > alvo) break; c += k; p++ } o.pagina = Math.min(p, d.total); o.fala = 0
+}
 export async function abrir(o, arquivo, sair) {
   aoSair = sair; obra = o; document.body.classList.add('lendo'); leitor.hidden = false; $('estante').hidden = true
   $('obraTitulo').textContent = o.titulo; situar('Abrindo'); esperar('Abrindo a obra'); falas = []; desenharRoteiro(); $('legenda').hidden = true; leitor.classList.remove('limpo')
   A.ligar(); A.aquecer().catch(e => console.warn('voz', e)); prepararTexto()
   try {
-    doc = await abrirArquivo(await arquivo()); o.total = doc.total; o.visto = Date.now()
+    doc = await abrirArquivo(await arquivo()); if (doc.tipo === 'texto') acharLugar(o, doc); o.total = doc.total; o.visto = Date.now()
     $('pagina').max = doc.total; const ehTexto = doc.tipo === 'texto'; folha.hidden = ehTexto; $('prosa').hidden = !ehTexto; $('modo').hidden = ehTexto
     await irPagina(Math.min(o.pagina || 1, doc.total), o.fala || 0)
   } catch (e) { console.error(e); esperar(); recado('Não consegui abrir: ' + (e.message || e), 6000); sairLeitor() }

@@ -53,7 +53,7 @@ function olhar(c) {
 }
 /** Assinatura do conteúdo: páginas espalhadas pela obra, ou o começo e o meio do texto. */
 export async function assinar(d) {
-  if (d.tipo === 'texto') { const t = d.paginas.flat().map(b => b.s).join(' ').normalize('NFD').toLowerCase().replace(/[^a-z0-9]/g, ''); let h = 5381, g = 52711; for (let i = 0; i < t.length; i++) { h = Math.imul(h, 33) ^ t.charCodeAt(i); g = Math.imul(g, 31) + t.charCodeAt(i) | 0 } return { t: d.total, x: t.length + '.' + (h >>> 0).toString(36) + (g >>> 0).toString(36) } }
+  if (d.tipo === 'texto') { const velhas = d.linhas || d.paginas, t = velhas.flat().map(b => b.s).join(' ').normalize('NFD').toLowerCase().replace(/[^a-z0-9]/g, ''); let h = 5381, g = 52711; for (let i = 0; i < t.length; i++) { h = Math.imul(h, 33) ^ t.charCodeAt(i); g = Math.imul(g, 31) + t.charCodeAt(i) | 0 } return { t: velhas.length, x: t.length + '.' + (h >>> 0).toString(36) + (g >>> 0).toString(36) } }
   const n = d.total, ps = [...new Set([1, Math.ceil(n * .33), Math.ceil(n * .6), n - 1 || 1])].filter(p => p >= 1 && p <= n), v = {}; for (const p of ps) { const c = document.createElement('canvas'); await d.pintar(p, c, 320); v[p] = olhar(c) } return { t: n, v }
 }
 const dif = (a, b) => { let n = 0; for (let i = 0; i < 16; i++) { let x = parseInt(a[i], 16) ^ parseInt(b[i], 16); while (x) { n += x & 1; x >>= 1 } } return n }
