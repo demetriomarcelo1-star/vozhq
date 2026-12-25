@@ -43,6 +43,7 @@ export function recortar(img, x0, y0, x1, y1) {
 
 // ─────────────────────────── texto ───────────────────────────
 
+const LEVE = .75 // linha mais estreita: um quarto menos contas, e o texto quase não muda
 /** Entrada do detector (PP-OCR det): BGR normalizado ImageNet. */
 export function tensorDetector(img, lado = 1280) {
   const k = Math.min(lado / Math.max(img.width, img.height), 2)
@@ -587,29 +588,29 @@ function costurar(gs) {
   }
   return gs
 }
-export async function lerPagina(img, motor, { manga = false, aviso = () => {} } = {}) {
-  const { width: W, height: H } = img
+export async function lerPagina(img, motor, { manga = false, aviso = () => {}, leve = false, prazo = Infinity } = {}) {
+  const { width: W, height: H } = img, t0 = Date.now(), folga = () => !leve && Date.now() - t0 < prazo // sem folga, uma passada só por linha e sem procurar rostos
   aviso('Procurando balões')
-  const det = tensorDetector(img, 1280)
+  const det = tensorDetector(img, leve ? 1120 : 1280)
   let linhas = caixasDeLinha(await motor.detectar(det.t, det.w, det.h), det.w, det.h, W, H)
   linhas = linhas.filter(l => l.x1 - l.x0 > W * .008 && l.y1 - l.y0 > W * .006 && (l.y1 - l.y0) < (l.x1 - l.x0) * 3.2)
   medirVaos(linhas, img)
   const cols = acharColunas(linhas, W); linhas = cols ? cols.linhas : separarBaloes(linhas, img)
-  let i = 0
-  for (const l of linhas) {
-    if (++i % 4 === 0) aviso(`Lendo texto ${i}/${linhas.length}`)
+  let i = 0; const uma = async l => {
+    if (++i % 4 === 0) aviso(`Lendo o texto: ${Math.round(i / linhas.length * 100)}%`)
     const ver = async c => { const r = await motor.reconhecer(...Object.values(tensorLinha(img, c))); return motor.posto ? lerComPalavras(r.dados, r.T, r.C, motor.alfabeto, motor.posto) : decodificar(r.dados, r.T, r.C, motor.alfabeto) }
-    let m = await ver(l)
-    if (motor.posto && m.conf > .5 && (m.ruins || m.minimo < .6)) { // linha duvidosa: olha de novo, com outra folga
+    let m = await ver(leve && l.x1 - l.x0 > (l.y1 - l.y0) * 5 ? { ...l, larga: LEVE } : l)
+    if (motor.posto && (folga() || m.conf < .8) && m.conf > .5 && (m.ruins || m.minimo < .6)) { // linha duvidosa: olha de novo, com outra folga
       const nota = x => x.conf - x.ruins * .12 + Math.min(x.minimo, .6) * .15, h = l.y1 - l.y0
       for (const [dy, dx] of [[.1, .12], [-.06, .05], [.2, .3]]) { const x = await ver({ ...l, y0: l.y0 - h * dy, y1: l.y1 + h * dy, x0: l.x0 - h * dx, x1: l.x1 + h * dx }); if (nota(x) > nota(m) + .01) m = { ...x, texto: comAcentos(x.texto, m.texto) }; if (!m.ruins && m.minimo > .75) break }
     }
-    if (motor.posto && !(cols && m.conf > .96) && (!/[!?.,…-]$/.test(m.texto) || /\p{L} \p{L}/u.test(m.texto))) { // confere a pontuação com a letra um pouco mais larga
+    if (motor.posto && folga() && !(cols && m.conf > .96) && (!/[!?.,…-]$/.test(m.texto) || /\p{L} \p{L}/u.test(m.texto))) { // confere a pontuação com a letra um pouco mais larga
       const x = await ver({ ...l, larga: 1.18 }), a = m.texto.split(' '), b = x.texto.split(' '), so = w => w.toLowerCase().replace(/[^\p{L}\d]/gu, '')
       if (a.length === b.length && !x.ruins) m.texto = a.map((w, i) => so(w) === so(b[i]) && /[\p{L}\d]$/u.test(w) && /[\p{L}\d](?:[!?]+|\.{3}|…)$/u.test(b[i]) ? b[i] : w).join(' ')
     }
     Object.assign(l, m)
   }
+  let prox = 0; await Promise.all(Array.from({ length: motor.pistas || 1 }, async () => { while (prox < linhas.length) await uma(linhas[prox++]) }))
   linhas = linhas.filter(l => l.conf > .55 && /[\p{L}\d?!…]/u.test(l.texto))
   if (cols) return { baloes: [], quadros: [], prosa: linhas.map(l => ({ s: l.texto.trim(), conf: l.conf, x0: l.x0 / W, y0: l.y0 / H, x1: l.x1 / W, y1: l.y1 / H, h: (l.y1 - l.y0) / H, col: l.col, faixa: l.faixa, larga: l.larga, lista: l.lista })), colunas: cols.n, lista: cols.lista }
   const p = redimensionar(img, Math.min(900, W), Math.round(H * Math.min(900, W) / W)), esc = p.width / W
@@ -640,7 +641,7 @@ export async function lerPagina(img, motor, { manga = false, aviso = () => {} } 
     aqui.forEach(b => { const a = assinatura(p, b.forma, b.caixa, c, areas); saida.push({ ...b, quadro: c, visual: a?.v || null, foco: a?.foco || null }) })
   }
   for (const b of saida) if (b.forma.rabicho) escolherRabicho(b, baloes.filter(z => z !== b).map(z => z.forma.caixa || z.caixa), p)
-  if (motor.reconhecerRosto) { aviso('Reconhecendo personagens'); const textos = baloes.map(b => b.caixa); for (const b of saida) if (b.forma.rabicho && !['legenda', 'solto', 'titulo'].includes(b.forma.tipo)) try { b.rosto = await olhar(img, b, b.quadro, motor, textos); if (b.rosto.vazio < .5) { const a = assinatura(p, b.forma, b.caixa, b.quadro, areas, b.rosto.alvo); b.foco = b.rosto.alvo.slice(0, 2); b.lado = b.rosto.alvo[2]; if (a) b.visual = a.v } } catch (e) { console.warn('rosto', e) } }
+  if (motor.reconhecerRosto && folga()) { aviso('Reconhecendo personagens'); const textos = baloes.map(b => b.caixa); for (const b of saida) if (b.forma.rabicho && !['legenda', 'solto', 'titulo'].includes(b.forma.tipo) && folga()) try { b.rosto = await olhar(img, b, b.quadro, motor, textos); if (b.rosto.vazio < .5) { const a = assinatura(p, b.forma, b.caixa, b.quadro, areas, b.rosto.alvo); b.foco = b.rosto.alvo.slice(0, 2); b.lado = b.rosto.alvo[2]; if (a) b.visual = a.v } } catch (e) { console.warn('rosto', e) } }
   for (const b of saida) if (b.forma.rabicho && !['legenda', 'solto', 'titulo'].includes(b.forma.tipo)) b.tracinhos = pontilhado(img, b, b.quadro, baloes.map(x => x.caixa))
   return { baloes: saida, quadros: ordemQ.filter(q => q.j >= 0).map(q => q.c) }
 }

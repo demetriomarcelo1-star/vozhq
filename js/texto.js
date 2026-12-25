@@ -289,8 +289,10 @@ export function paraFala(t, leitura = 'hq') {
 }
 
 /** Divide falas longas em respirações naturais. */
-export function respirar(s, max = 210) {
+/** `curto`: aparelho lento. Corta na primeira pausa natural, para a voz começar logo. */
+export function respirar(s, max = 210, curto = false) {
   const out = []; let resto = s.trim()
+  if (curto) while (resto.length > 90) { const m = [...resto.slice(0, max).matchAll(/[.!?…](?=\s)|[;:,](?=\s)/g)].find(m => m.index > (/[;:,]/.test(m[0]) ? 55 : 28)); if (!m || resto.length - m.index < 20) break; out.push(resto.slice(0, m.index + 1)); resto = resto.slice(m.index + 1).trim() }
   while (resto.length > max) {
     const p = resto.slice(0, max); let c = -1
     for (const m of p.matchAll(/[.!?…](?=\s)/g)) if (m.index > 40) c = m.index + 1

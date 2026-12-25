@@ -8,7 +8,7 @@ Responda SOMENTE um JSON: {"falas":[{"quem":"","texto":"","caixa":[ymin,xmin,yma
 "caixa" envolve o texto e "quadro" o quadrinho, em coordenadas de 0 a 1000 relativas à página. "forca" é a intensidade dramática de 0 a 1.`
 
 export const cfg = () => { try { return JSON.parse(localStorage.getItem('vozhq.ia') || '{}') } catch { return {} } }
-export const salvarCfg = c => localStorage.setItem('vozhq.ia', JSON.stringify(c))
+export const salvarCfg = c => { acordarIA(); localStorage.setItem('vozhq.ia', JSON.stringify(c)) }
 export const disponivel = () => { const c = cfg(); return c.ligada && !!c.chave }
 /** A IA também lê as páginas das HQs? É separado do Bitoca: gasta mais do limite grátis. */
 export const dirige = () => disponivel() && cfg().dirigir !== false
@@ -22,17 +22,23 @@ export async function listarModelos(chave) {
 }
 const nota = n => { const v = +(n.match(/gemini-(\d+(?:\.\d+)?)/)?.[1] || 0); return v * 10 + (/latest/.test(n) ? 3 : 0) + (/flash/.test(n) && !/lite/.test(n) ? 5 : /pro/.test(n) ? 2 : 0) - (/preview|exp/.test(n) ? 1 : 0) }
 
+// Se a IA demora ou falha, quem lê é o leitor do aparelho. Depois de um tropeço ela descansa, para não atrasar cada página.
+const PRAZO = 25000; let descanso = 0, tropecos = 0
+export const descansando = () => Date.now() < descanso
+export const acordarIA = () => { descanso = tropecos = 0 }
 export async function analisar(canvas, ctx, sinal) {
+  try { const r = await lerCena(canvas, ctx, sinal); tropecos = 0; return r } catch (e) { tropecos++; descanso = Date.now() + (e.status === 429 || tropecos > 1 ? 600000 : 60000); throw e }
+}
+async function lerCena(canvas, ctx, sinal) {
   const k = Math.min(1, 1600 / Math.max(canvas.width, canvas.height)), c = document.createElement('canvas'); c.width = canvas.width * k; c.height = canvas.height * k; c.getContext('2d').drawImage(canvas, 0, 0, c.width, c.height)
-  const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', .88)), pedido = PEDIDO(ctx)
-  let dados
-  {
-    const { chave, modelo } = cfg(), b64 = await new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result.split(',')[1]); f.readAsDataURL(blob) })
-    const r = await fetch(API + 'models/' + modelo + ':generateContent', { method: 'POST', signal: sinal, headers: { 'Content-Type': 'application/json', 'x-goog-api-key': chave }, body: JSON.stringify({ contents: [{ parts: [{ inline_data: { mime_type: 'image/jpeg', data: b64 } }, { text: pedido }] }], generationConfig: { responseMimeType: 'application/json', temperature: .2 } }) })
-    if (!r.ok) throw Error(r.status === 429 ? 'Limite gratuito da IA atingido por agora' : 'A IA respondeu com erro ' + r.status)
-    dados = lerJson((await r.json()).candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '')
-  }
-  return normalizar(dados, ctx.emocoes)
+  const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', .85)), { chave, modelo } = cfg(), b64 = await new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result.split(',')[1]); f.readAsDataURL(blob) })
+  const corte = new AbortController(), t = setTimeout(() => corte.abort(), PRAZO), parar = () => corte.abort(); sinal?.addEventListener('abort', parar)
+  const mandar = extra => fetch(API + 'models/' + modelo + ':generateContent', { method: 'POST', signal: corte.signal, headers: { 'Content-Type': 'application/json', 'x-goog-api-key': chave }, body: JSON.stringify({ contents: [{ parts: [{ inline_data: { mime_type: 'image/jpeg', data: b64 } }, { text: PEDIDO(ctx) }] }], generationConfig: { responseMimeType: 'application/json', ...extra } }) })
+  try {
+    let r = await mandar(/^gemini-[3-9]/.test(modelo) ? { thinkingConfig: { thinkingLevel: 'LOW' } } : {}); if (r.status === 400) r = await mandar({}) // modelo que não aceita pensar menos
+    if (!r.ok) throw Object.assign(Error(r.status === 429 ? 'O limite da IA acabou por agora' : 'A IA respondeu com erro ' + r.status), { status: r.status })
+    return normalizar(lerJson((await r.json()).candidates?.[0]?.content?.parts?.filter(p => !p.thought).map(p => p.text || '').join('') || ''), ctx.emocoes)
+  } catch (e) { throw corte.signal.aborted ? Error('A IA demorou demais') : e instanceof TypeError ? Error('Não consegui falar com a IA') : e } finally { clearTimeout(t); sinal?.removeEventListener('abort', parar) }
 }
 export function lerJson(t) { t = t.replace(/^```(?:json)?|```$/gm, '').trim(); try { return JSON.parse(t) } catch { const a = t.indexOf('{'), b = t.lastIndexOf('}'); if (a < 0) throw Error('A IA não devolveu um roteiro válido'); return JSON.parse(t.slice(a, b + 1)) } }
 export function normalizar(d, emocoes) {

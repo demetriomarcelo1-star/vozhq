@@ -2,13 +2,16 @@
 import { dublador } from './elenco.js'
 import { interpretar } from './diretor.js'
 import { paraFala, respirar } from './texto.js'
+import { acabar } from './som.js'
+export { pausar, melodia, mudarAltura, entonar } from './som.js'
 
 const nativo = window.VozNativa
 let nivelVolume = 1, saida
 /** Volume geral do app: 0 a 1,5. Vale na hora, até no meio da fala. */
 export function volume(v) { nivelVolume = v; if (saida) saida.gain.setTargetAtTime(v, ctx.currentTime, .03) }
 let ctx, mestre, entrada, sala, salaGrande, trilhaGanho, trilha
-export const estado = { vozPronta: false, progresso: 0, custo: 0 }
+export const estado = { vozPronta: false, progresso: 0, custo: +localStorage.getItem('vozhq.custovoz') || 0 }
+let guardado = 0; const anotarCusto = () => { if (Date.now() - guardado > 20000) { guardado = Date.now(); localStorage.setItem('vozhq.custovoz', estado.custo.toFixed(2)) } }
 const ouvintes = new Set(); export const aoMudar = f => ouvintes.add(f)
 const avisar = () => ouvintes.forEach(f => f(estado))
 
@@ -36,7 +39,7 @@ function worker() {
     const p = espera.get(d.id); espera.delete(d.id); if (d.id === ocupado && !(d.erro && p?.[2] && p[3] < 2)) { ocupado = 0; queueMicrotask(andar) } if (!p) return
     if (d.erro) { if (p[2] && p[3] < 2) { espera.set(d.id, p); return religar(d.erro) } return p[1](Error(d.erro)) }
     if (!estado.vozPronta) { estado.vozPronta = true; estado.progresso = 1; estado.falha = ''; avisar() }
-    if (d.custo) estado.custo = estado.custo ? estado.custo * .7 + d.custo * .3 : d.custo
+    if (d.custo) { estado.custo = estado.custo ? estado.custo * .7 + d.custo * .3 : d.custo; anotarCusto() }
     p[0](d)
   }
   const este = w
@@ -51,7 +54,7 @@ const pedir = (m, pr = 0) => { const id = ++seq, p = new Promise((ok, no) => { e
 /** O que foi pedido antes de pular ou trocar de fala vai para o fim da fila. */
 export const esfriar = () => { for (const x of fila) if (x.pr >= 0 && x.pr < 9) x.pr = 9 }
 const apressar = (id, pr) => { const x = fila.find(x => x.id === id); if (x && pr < x.pr) x.pr = pr }
-function mandar(id, m) { if (nativo) { saiu.set(id, performance.now()); setTimeout(() => { if (espera.has(id)) window.vozNativaPronta(id, 'A voz demorou demais para responder') }, estado.vozPronta ? 45000 : 120000); return nativo.falar(id, JSON.stringify(m)) } try { worker().postMessage({ ...m, id, fios }) } catch (e) { religar(e.message) } }
+function mandar(id, m) { if (nativo) { saiu.set(id, performance.now()); setTimeout(() => { if (espera.has(id)) window.vozNativaPronta(id, 'A voz demorou demais para responder') }, estado.vozPronta ? 90000 : 180000); return nativo.falar(id, JSON.stringify(m)) } try { worker().postMessage({ ...m, id, fios }) } catch (e) { religar(e.message) } }
 /** Se o motor cair, sobe outro mais leve e refaz os pedidos que ficaram no meio. */
 function religar(motivo) {
   console.warn('voz', motivo); w?.terminate(); w = null; estado.vozPronta = false; estado.falha = motivo; estado.quedas = (estado.quedas || 0) + 1; fios = Math.max(1, fios >> 1)
@@ -65,98 +68,30 @@ window.vozNativaPronta = async (id, erro) => {
   if (erro) return p[1](Error(erro))
   try {
     const audio = new Float32Array(await (await fetch('/voz/' + id)).arrayBuffer()), taxa = 44100, custo = (performance.now() - t0) / 1000 / Math.max(.3, audio.length / taxa)
-    estado.custo = estado.custo ? estado.custo * .7 + custo * .3 : custo; estado.vozPronta = true; p[0]({ audio, taxa })
+    estado.custo = estado.custo ? estado.custo * .7 + custo * .3 : custo; anotarCusto(); estado.vozPronta = true; p[0]({ audio, taxa })
   } catch (e) { p[1](e) }
 }
 export const aquecer = () => nativo ? Promise.resolve(nativo.aquecer()) : pedir({ aquecer: true })
 
+// O acabamento roda ao lado; se o ajudante falhar ou sumir, a conta é feita aqui mesmo.
+let sw, sseq = 0; const sesp = new Map(), semAjuda = () => { sw?.terminate?.(); sw = null; for (const f of [...sesp.values()]) f() }
+function acabamento(a, r) {
+  if (sw === undefined) try { sw = new Worker(new URL('./som-worker.js', import.meta.url), { type: 'module' }); sw.onmessage = ({ data: d }) => sesp.get(d.id)?.(d.s); sw.onerror = e => { e.preventDefault?.(); semAjuda() } } catch { sw = null }
+  if (!sw) return acabar(a, ...r)
+  return new Promise((ok, no) => { const id = ++sseq, t = setTimeout(semAjuda, 20000); sesp.set(id, s => { clearTimeout(t); sesp.delete(id); try { ok(s || acabar(a, ...r)) } catch (e) { no(e) } }); sw.postMessage({ id, a, r }) })
+}
 const cache = new Map()
 /** Gera (ou reaproveita) o áudio de um trecho. */
 function gravar(texto, voz, ritmoGerado, passos, canto = 1, silencio = 400, desvio = 1, pr = 0) {
   const k = [texto, voz.id, JSON.stringify(voz.mix), ritmoGerado.toFixed(2), canto.toFixed(2), silencio, desvio.toFixed(3)].join('|')
   if (cache.has(k)) { const v = cache.get(k); cache.delete(k); cache.set(k, v); apressar(v.pedido, pr); return v } // o mesmo trecho nunca é gravado duas vezes, mesmo que o capricho mude no caminho
   const m = { texto, mix: voz.mix, ritmo: ritmoGerado, passos }
-  const cru = pedir(m, pr), p = cru.then(r => ({ ...r, audio: aparar(entonar(aparar(pausar(r.audio, r.taxa, silencio, pontosDe(texto))), r.taxa, canto, voz.altura, desvio)) }))
+  const cru = pedir(m, pr), p = cru.then(async r => ({ ...r, audio: await acabamento(r.audio, [r.taxa, texto, silencio, canto, voz.altura, desvio]) }))
   p.pedido = cru.pedido; p.catch(() => cache.delete(k)); cache.set(k, p); if (cache.size > 60) cache.delete(cache.keys().next().value)
   return p
 }
 /** Fala crua, sem atuação: serve para medir a altura natural da voz (testes/ancora.cjs). */
 export const gravarNeutro = (texto, voz) => pedir({ texto, mix: voz.mix, ritmo: voz.ritmo, passos: 5 })
-/**
- * Acerta os silêncios de dentro da fala. As pausas maiores são as dos pontos finais: todas ficam perto de `ponto` ms,
- * nem arrastadas nem emendadas. As outras (vírgulas, fôlego) não passam de pouco mais da metade disso.
- */
-export function pausar(a, taxa, ponto, frases = 0) {
-  const h = taxa / 100 | 0, n = a.length / h | 0; let pico = 0; for (let i = 0; i < a.length; i += 5) pico = Math.max(pico, Math.abs(a[i]))
-  const quieto = i => { let s = 0; for (let k = i * h; k < (i + 1) * h; k += 3) s += a[k] * a[k]; return Math.sqrt(s / (h / 3)) < pico * .02 }
-  const vaos = []; let ini = 0; for (let i = 0; i <= n; i++) if (i === n || !quieto(i)) { if (i - ini > 5 && ini > 0 && i < n) vaos.push([ini, i]); ini = i + 1 }
-  const pontos = new Set([...vaos].sort((x, y) => y[1] - y[0] - x[1] + x[0]).slice(0, frases)), novos = []
-  for (const v of vaos) { const c = (v[1] - v[0]) * 10, q = pontos.has(v) ? Math.max(ponto * .85, Math.min(ponto * 1.05, c)) : Math.min(ponto * .6, c); if (Math.abs(q - c) >= 10) novos.push([v[0] * h, v[1] * h, Math.round(q / 1000 * taxa)]) }
-  if (!novos.length) return a
-  const out = new Float32Array(a.length + novos.reduce((s, [x, y, q]) => s + q - (y - x), 0)); let o = 0, p = 0
-  for (const [x, y, q] of novos) { // metade do silêncio de cada lado, com as pontas suavizadas: o fôlego natural continua lá
-    const m = Math.min(q, y - x) >> 1, e = Math.min(300, m); out.set(a.subarray(p, x + m), o); o += x + m - p; for (let k = 0; k < e; k++) out[o - 1 - k] *= k / e
-    o += q - 2 * m; p = y - m; const de = o; out.set(a.subarray(p, y), o); o += m; for (let k = 0; k < e; k++) out[de + k] *= k / e; p = y
-  }
-  out.set(a.subarray(p), o); return out
-}
-/** Quantas frases terminam dentro do texto (sem contar o fim). */
-const pontosDe = t => (t.trim().match(/[.!?…]+["”’)]*\s+(?=\S)/g) || []).length
-/** Melodia da voz a cada 10 ms (Hz; 0 onde não há voz). */
-export function melodia(a, taxa) {
-  const D = 4, t = taxa / D, m = a.length / D | 0, x = new Float32Array(m); for (let i = 0; i < m; i++) x[i] = (a[i * D] + a[i * D + 1] + a[i * D + 2] + a[i * D + 3]) / 4
-  const passo = t / 100 | 0, jan = t * .032 | 0, l0 = t / 480 | 0, l1 = t / 65 | 0, out = new Float32Array(Math.max(0, (m - jan - l1) / passo | 0)), c = new Float32Array(l1 + 2)
-  for (let q = 0; q < out.length; q++) {
-    const s = q * passo; let e = 0; for (let i = 0; i < jan; i++) e += x[s + i] * x[s + i]; if (e / jan < 4e-4) continue
-    let melhor = 0; for (let l = l0; l <= l1; l++) { let r = 0, e2 = 0; for (let i = 0; i < jan; i += 2) { const b = x[s + i + l]; r += x[s + i] * b; e2 += b * b } c[l] = 2 * r / Math.sqrt(e * 2 * e2 + 1e-9); if (c[l] > melhor) melhor = c[l] }
-    if (melhor < .55) continue; let l = l0 + 1; while (l < l1 && !(c[l] >= melhor * .88 && c[l] >= c[l - 1] && c[l] >= c[l + 1])) l++; out[q] = t / l
-  }
-  return out
-}
-/**
- * Muda a melodia sem mudar a voz: recorta ciclo por ciclo e os recoloca mais juntos (agudo) ou mais afastados (grave).
- * O timbre fica intacto; esticar o som, como num disco mais rápido, faria parecer outra pessoa. razao(i) = altura no instante i (10 ms).
- */
-export function mudarAltura(a, taxa, m, razao) {
-  const n = a.length, h = taxa / 100, em = p => Math.min(m.length - 1, Math.max(0, p / h | 0)), marcas = [], per = []
-  let p = 0, solto = true
-  while (p < n) {
-    const f = m[em(p)], T = f ? taxa / f : h; let q = p
-    if (f) { const r = solto ? T / 2 : T * .18; let x = -9; for (let k = Math.max(0, p - r | 0); k <= Math.min(n - 1, p + r); k++) if (a[k] > x) { x = a[k]; q = k } }
-    if (marcas.length && q <= marcas.at(-1)) q = marcas.at(-1) + (T / 2 | 0)
-    marcas.push(q | 0); per.push(T); solto = !f; p = q + T
-  }
-  const out = new Float32Array(n), soma = new Float32Array(n); let t = marcas[0] || 0, k = 0
-  while (t < n) {
-    while (k + 1 < marcas.length && Math.abs(marcas[k + 1] - t) <= Math.abs(marcas[k] - t)) k++
-    const T = per[k], voz = m[em(marcas[k])], L = Math.round(T), c = marcas[k], o = Math.round(t)
-    for (let i = -L; i <= L; i++) { const x = c + i, y = o + i; if (x < 0 || y < 0 || x >= n || y >= n) continue; const w = .5 + .5 * Math.cos(Math.PI * i / (L + 1)); out[y] += a[x] * w; soma[y] += w }
-    t += voz ? T / razao(em(t)) : T
-  }
-  for (let i = 0; i < n; i++) out[i] /= Math.max(.35, soma[i])
-  return out
-}
-/** Entonação e altura: abre a melodia em torno da altura própria do personagem, que não muda de uma fala para outra. */
-export function entonar(a, taxa, canto, alvo = 0, desvio = 1) {
-  if (a.length < taxa * .25) return a
-  const m = melodia(a, taxa), v = [...m].filter(x => x).sort((p, q) => p - q); if (v.length < 12) return a
-  const med = v[v.length >> 1], n = m.length, s = new Float32Array(n); let ult = 0, vista = false
-  for (let i = 0; i < n; i++) { const d = m[i] ? 12 * Math.log2(m[i] / med) : 99; if (Math.abs(d) < 9) { if (!vista) { s.fill(d, 0, i); vista = true } ult = d } else m[i] = 0; s[i] = ult }
-  const liso = (y, r) => y.map((_, i) => { let t = 0, c = 0; for (let k = Math.max(0, i - r); k <= Math.min(n - 1, i + r); k++) { t += y[k]; c++ } return t / c })
-  const onda = liso(liso(s, 4), 4).map(d => Math.max(-3, Math.min(3, d * (canto - 1)))), meta = (alvo || med) * desvio
-  let volta = Math.max(-10, Math.min(8, 12 * Math.log2(meta / med))); if (Math.abs(canto - 1) < .04 && Math.abs(volta) < .15) return a
-  const fazer = () => mudarAltura(a, taxa, m, i => 2 ** ((volta + onda[i]) / 12)), fica = fazer(), w = [...melodia(fica, taxa)].filter(x => x).sort((p, q) => p - q), erro = w.length > 12 ? 12 * Math.log2(meta / w[w.length >> 1]) : 0
-  if (Math.abs(erro) < .7 || Math.abs(erro) > 9) return fica // confere o resultado: se ainda saiu do lugar, corrige mais uma vez
-  volta = Math.max(-12, Math.min(9, volta + erro)); return fazer()
-}
-function aparar(a) { // tira silêncio das pontas e normaliza o volume percebido
-  let i = 0, j = a.length - 1; while (i < j && Math.abs(a[i]) < .008) i++; while (j > i && Math.abs(a[j]) < .008) j--
-  a = a.slice(Math.max(0, i - 900), Math.min(a.length, j + 2600))
-  let s = 0, n = 0; for (let k = 0; k < a.length; k += 3) if (Math.abs(a[k]) > .02) { s += a[k] * a[k]; n++ }
-  const g = Math.min(4, .13 / Math.sqrt(s / Math.max(1, n) + 1e-9)); for (let k = 0; k < a.length; k++) a[k] *= g
-  const f = Math.min(400, a.length >> 2); for (let k = 0; k < f; k++) { a[k] *= k / f; a[a.length - 1 - k] *= k / f }
-  return a
-}
 
 /** Silêncio entre dois pedaços da mesma fala, descontadas as pontas (80 ms) que cada gravação já traz. */
 const folga = (p, i) => Math.max(0, p.receita.silencio * (/[.!?…]["”’)]*$/.test(p.partes[i]) ? 1 : .4) - 80)
@@ -168,7 +103,7 @@ export function preparar(fala, elenco, op) {
   if (elenco.efeito !== undefined && elenco.efeito !== null) voz.efeito = elenco.efeito
   if ((op.leitura === 'livro' || op.leitura === 'doc') && voz.id === 'helena') voz.mix = NARRADORA
   const r = interpretar(fala, voz, op); if (op.leitura === 'livro' || op.leitura === 'doc') { r.silencio = Math.round(220 / Math.max(.8, op.ritmo || 1)); r.pausa = Math.round(260 / Math.max(.8, op.ritmo || 1)) } // leitura corrida: respira no ponto e segue
-  const partes = respirar(paraFala(fala.texto, op.leitura))
+  const partes = respirar(paraFala(fala.texto, op.leitura), 210, estado.custo > .8)
   // A altura muda na reprodução; o ritmo é compensado na geração para a fala não encolher.
   return { receita: r, voz, partes, leitura: op.leitura, gravar: (i, pr) => gravar(partes[i], voz, r.ritmo / r.tom, op.passos > 6 ? op.passos : op.capricho && estado.custo && estado.custo < .3 ? 8 : estado.custo > .95 ? 4 : 5, r.canto, Math.round(r.silencio * r.tom), r.desvio, pr) }
 }

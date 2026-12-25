@@ -24,15 +24,22 @@ export const minhasPronuncias = () => { try { return JSON.parse(localStorage.get
 export function recarregarPronuncias() { const m = minhasPronuncias(); DC.definirMinhas(m); DC.definirCasa(E.PRONUNCIAS); T.definirDiccao(DC.naFala); T.definirPronuncias([...E.PRONUNCIAS, ...DC.compostos(), ...m]) }
 
 // ───────── visão ─────────
-let vw, vseq = 0; const vesp = new Map()
+let vw, vseq = 0; const vesp = new Map(), CALADO = 150000
+const caiu = m => { vw?.terminate(); vw = null; for (const p of [...vesp.values()]) p.no(Error(m)); vesp.clear() }
+/** Leitura leve: ligada em Ajustes, ou sozinha quando o aparelho mostra que demora. */
+export const leve = () => op.leve ?? localStorage.getItem('vozhq.lento') === '1'
 function pedirVisao(c, manga, aviso, soTexto = false) {
   if (!vw) {
     vw = new Worker(new URL('./visao-worker.js', import.meta.url), { type: 'module' })
-    vw.onmessage = ({ data: d }) => { const p = vesp.get(d.id); if (!p) return; if (d.aviso) return p.aviso?.(d.aviso); vesp.delete(d.id); d.erro ? p.no(Error(d.erro)) : p.ok(d.r) }
-    vw.onerror = e => { for (const p of vesp.values()) p.no(Error(e.message || 'Falha no leitor de balões')); vesp.clear(); vw = null }
+    vw.onmessage = ({ data: d }) => { const p = vesp.get(d.id); if (!p) return; p.vivo = Date.now(); if (d.aviso) return p.aviso?.(d.aviso); vesp.delete(d.id); d.erro ? p.no(Error(d.erro)) : p.ok(d.r) }
+    vw.onerror = e => { e.preventDefault?.(); caiu(e.message || 'Falha no leitor de balões') }
   }
-  const im = c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, c.width, c.height), id = ++vseq
-  return new Promise((ok, no) => { vesp.set(id, { ok, no, aviso }); vw.postMessage({ id, pixels: im.data.buffer, width: im.width, height: im.height, manga, soTexto, fios: Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 4) >> 1)) }, [im.data.buffer]) })
+  const im = c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, c.width, c.height), id = ++vseq, t0 = Date.now()
+  return new Promise((ok, no) => {
+    const p = { ok, no, aviso, vivo: t0 }; vesp.set(id, p); const v = setInterval(() => { if (Date.now() - p.vivo > CALADO) caiu('O leitor de balões parou de responder') }, 5000), fim = f => x => { clearInterval(v); f(x) }
+    p.ok = fim(r => { if (Date.now() - t0 > 45000) localStorage.setItem('vozhq.lento', '1'); ok(r) }); p.no = fim(no)
+    vw.postMessage({ id, pixels: im.data.buffer, width: im.width, height: im.height, manga, soTexto, leve: leve(), prazo: 15000, fios: Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 4) >> 1)) }, [im.data.buffer])
+  })
 }
 
 /** Enquanto a página toca, o Bitoca estuda as palavras dela; uma vez por página e por sessão. */
@@ -66,14 +73,16 @@ async function criarRoteiro(o, d, p, aviso, lona) {
       return { falas, quadros: [], feito: 'texto' }
     }
     if (!lona) { lona = document.createElement('canvas'); await d.pintar(p, lona) }
-    if (IA.dirige() && navigator.onLine) try {
-      aviso?.('A IA está dirigindo a cena')
+    let aoLado, espia // a IA demorou 8 segundos: o leitor do aparelho já vai lendo, e assume na hora se ela falhar
+    if (IA.dirige() && !IA.descansando() && navigator.onLine) try {
+      aviso?.('A IA está lendo a página')
+      espia = setTimeout(() => { aoLado = pedirVisao(lona, o.manga, null); aoLado.catch(() => {}) }, 8000)
       const ant = await banco.ler('roteiros', o.id + ':' + (p - 1))
       falas = await IA.analisar(lona, { titulo: o.titulo + (o.serie ? ' (' + o.serie + ')' : ''), manga: o.manga, conhecidos: extras.slice(-40), emocoes: Object.keys(D.EMOCOES), antes: ant?.falas?.slice(-3).map(f => f.quem + ': ' + f.texto).join(' | ') })
       quadros = [...new Map(falas.map(f => [String(f.quadro), f.quadro])).values()]; feito = 'ia'
-    } catch (e) { console.warn(e); recado(e.message + '. Usei o leitor offline.') }
+    } catch (e) { console.warn(e); recado(e.message + '. O leitor do aparelho assumiu.') } finally { clearTimeout(espia) }
     if (!feito) {
-      const r = await pedirVisao(lona, o.manga, aviso); quadros = r.quadros
+      if (aoLado) aviso?.('Terminando de ler a página'); const r = await (aoLado || pedirVisao(lona, o.manga, aviso)); quadros = r.quadros
       if (r.prosa) { const ps = paragrafosPdf(r.prosa.map(l => ({ ...l, s: T.limparProsa(l.s, l.conf) }))); for (const x of ps) { const t = x.s.replace(/[^\p{L}]/gu, ''); if (!r.lista && t.length > 40 && t.replace(/\p{Lu}/gu, '').length < t.length * .15) x.s = T.limparOCR(x.s, .98) } // texto todo em maiúsculas
         o.memoria.prosa ||= { ult: [] }; return { falas: prosaNaPagina(ps, o).map(f => (garantirPapel(o, f), f)), quadros: [], feito: 'texto' } }
       if (T.paginaGotica(r.baloes.map(b => b.cru))) for (const b of r.baloes) b.texto = b.cru
@@ -172,10 +181,17 @@ export async function sairLeitor() {
   if (obra) await salvarObra(obra).catch(() => {}); const d = doc; doc = null; obra = null; leitor.hidden = true; $('estante').hidden = false; document.body.classList.remove('lendo'); esperar(); fechar(); aoSair(); d?.fechar?.()
 }
 const situar = s => $('situacao').textContent = s
-function esperar(s) { $('espera').hidden = !s; if (s) $('espera').lastElementChild.textContent = s }
+let relogio
+/** Aviso no meio da página. Depois de 5 segundos conta o tempo, para ficar claro que está andando. */
+function esperar(s) {
+  const e = $('espera'); if (!s) { clearInterval(relogio); relogio = 0; e.hidden = true; return }
+  const novo = e.hidden; e.hidden = false; e.dataset.t = s; if (novo) e.dataset.ini = Date.now()
+  const ver = () => { const k = (Date.now() - e.dataset.ini) / 1000 | 0; e.lastElementChild.textContent = e.dataset.t + (k > 4 ? ` (${k} s)` : '') }; ver(); if (!relogio) relogio = setInterval(ver, 1000)
+}
 
 const lona2 = document.createElement('canvas'); let naLona = 0
-async function pintar(p) { if (naLona === obra.id + p) { arte.width = lona2.width; arte.height = lona2.height; arte.getContext('2d').drawImage(lona2, 0, 0) } else await doc.pintar(p, arte) }
+async function pintar(p) { if (naLona === obra.id + p) { arte.width = lona2.width; arte.height = lona2.height; arte.getContext('2d').drawImage(lona2, 0, 0) } else await doc.pintar(p, arte, alvo()) }
+const alvo = () => leve() ? 1200 : 1500 // menos memória e menos contas no aparelho lento
 
 export async function irPagina(p, fala = 0, continuar = false) {
   if (!doc) return; p = Math.max(1, Math.min(doc.total, p)); const eu = ++vez; A.parar(); marcarTocar(continuar)
@@ -197,7 +213,9 @@ async function adiantarPagina(p, eu) {
   if (p > doc.total) return
   try {
     const o = obra, d = doc; let c = null
-    if (d.tipo !== 'texto') { naLona = 0; await d.pintar(p, lona2); if (eu !== vez) return; naLona = o.id + p; c = copiar(lona2) }
+    if (d.tipo !== 'texto') { naLona = 0; await d.pintar(p, lona2, alvo()); if (eu !== vez) return; naLona = o.id + p; c = copiar(lona2) }
+    for (let k = 0; tocando && k < 40 && $('tocar').classList.contains('pensa'); k++) await dormir(500) // primeiro a voz de agora, depois a página seguinte
+    if (eu !== vez) return
     const r = await roteiroDe(o, d, p, { lona: c }); if (eu === vez && r.falas[0]) { const fs = daObra(r.falas, o); prox = { p, falas: fs }; if (falas.length - i < 3) for (const f of fs.slice(0, 2)) gravarAntes(f) }
   } catch (e) { console.warn('adiantar', e) }
 }
@@ -275,7 +293,7 @@ function gravarAntes(f, pr = 2) { if (sistema(f)) return; const p = prepara(f); 
 function adiantar(j, q = 3) { falas.slice(j, j + q).forEach((f, k) => gravarAntes(f, 2 + k)); if (j + q > falas.length && prox?.p === n + 1) for (const f of prox.falas.slice(0, j + q - falas.length)) gravarAntes(f, 5) }
 function marcarTocar(t) { tocando = t; $('tocar').querySelector('use').setAttribute('href', t ? '#i-pausa' : '#i-play'); $('tocar').setAttribute('aria-label', t ? 'Pausar' : 'Dublar'); if (!t) { $('tocar').classList.remove('pensa'); leitor.classList.remove('limpo'); leitor.style.setProperty('--nivel', 0) } else ocultarDepois() }
 // No WebView do Android não existe speechSynthesis: sempre por window, senão pausar, parar e sair quebram.
-export function parar() { vez++; A.parar(); window.speechSynthesis?.cancel(); marcarTocar(false); A.tocarTrilha(null) }
+export function parar() { vez++; if (falas.length) esperar(); A.parar(); window.speechSynthesis?.cancel(); marcarTocar(false); A.tocarTrilha(null) }
 const dormir = ms => new Promise(r => setTimeout(r, ms))
 let falhas = 0, reserva = false, noFim = async () => false
 /** O Bitoca continua a fila de leitura quando a história acaba. */
@@ -297,8 +315,8 @@ async function dizer(f, eu) {
   if (op.trilha) A.tocarTrilha(A.climaDe(f.quem === 'Narrador' && f.emocao === 'Natural' ? '' : f.emocao), op.trilha * .5)
   if (nomeSis) await dizerSistema(f, pr, nomeSis)
   else {
-    $('tocar').classList.add('pensa'); A.esfriar(); const g = pr.gravar(0, 0); setTimeout(() => { if (pr.partes[1]) pr.gravar(1, 1).catch(() => {}); adiantar(i + 1) }, 0)
-    try { await g } catch (e) { // a história não para: a voz do aparelho assume até o estúdio voltar
+    $('tocar').classList.add('pensa'); const demora = setTimeout(() => eu === vez && esperar(A.estado.vozPronta ? 'Gravando a voz' : 'Preparando as vozes'), 3000), passou = () => { clearTimeout(demora); if (eu === vez) esperar() }; A.esfriar(); const g = pr.gravar(0, 0); setTimeout(() => { if (pr.partes[1]) pr.gravar(1, 1).catch(() => {}); adiantar(i + 1) }, 0)
+    try { await g; passou() } catch (e) { passou(); // a história não para: a voz do aparelho assume até o estúdio voltar
       if (eu !== vez) return; const v = vozesSistema(); if (!v.length) throw e; $('tocar').classList.remove('pensa'); if (!reserva) recado('O estúdio de vozes não abriu. A voz do aparelho assume por enquanto.', 7000); reserva = true
       return dizerSistema(f, pr, v.find(x => x.localService)?.name || v[0].name)
     }
@@ -319,9 +337,9 @@ function acordar() { if (leitor.classList.contains('limpo')) { leitor.classList.
 export const alternar = () => tocando ? parar() : rodar()
 export function pular(d) {
   const t = tocando; if (i + d < 0) return n > 1 && irPagina(n - 1, -1, t); if (i + d >= falas.length) return n < doc.total && irPagina(n + 1, 0, t)
-  vez++; A.parar(); window.speechSynthesis?.cancel(); mostrar(i + d); if (t) rodar(); else { A.esfriar(); adiantar(i, 1) }
+  vez++; esperar(); A.parar(); window.speechSynthesis?.cancel(); mostrar(i + d); if (t) rodar(); else { A.esfriar(); adiantar(i, 1) }
 }
-function tocarDe(j) { vez++; A.parar(); i = j; mostrar(j); rodar() }
+function tocarDe(j) { vez++; esperar(); A.parar(); i = j; mostrar(j); rodar() }
 
 // ───────── roteiro ─────────
 function miniatura(o, quem) { const p = o.elenco?.[quem]; return el('span', { class: 'mini', style: p?.foto ? `background-image:url(${p.foto});--cor:${corDe(quem)}` : `--cor:${corDe(quem)}` }, p?.foto ? null : icone(quem === 'Narrador' ? 'mic' : 'elenco')) }
