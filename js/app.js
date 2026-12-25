@@ -339,7 +339,11 @@ async function atualizarApp() {
   if (importando) return recado('Espere o envio terminar, ou toque em Parar, e atualize em seguida.', 6000); const b = $('atualizar'), t = b.textContent; b.disabled = true; b.textContent = 'Atualizando'
   try { const r = await AT.aplicar(p => b.textContent = 'Atualizando ' + Math.round(p * 100) + '%'); if (r === 'apk') baixarApk(); else if (r === 'pc') janela('Atualizar o VozHQ', el('p', {}, 'Seu VozHQ.exe é de uma versão sem atualização automática. Baixe o pacote novo do Windows uma vez; os próximos chegam por este botão.')) } catch (e) { recado('Não consegui atualizar: ' + e.message, 7000) } finally { b.disabled = false; b.textContent = t }
 }
-const baixarApk = () => janela('VozHQ para Android', el('p', {}, 'Baixe o arquivo e abra. Se o Android pedir, permita instalar deste navegador. Quem já tem o app instala por cima, e a estante continua.'), el('p', { class: 'fraco' }, 'São cerca de 250 MB: use o Wi-Fi. Funciona no Android 8 ou mais novo.'), el('div', { class: 'pe' }, el('a', { class: 'cheio', href: AT.APK }, 'Baixar o APK')))
+async function baixarApk() {
+  const pe = el('div', { class: 'pe' }, 'Procurando o arquivo…')
+  janela('VozHQ para Android', el('p', {}, 'O mesmo arquivo serve no celular e no tablet, com Android 8 ou mais novo. Quem já tem o app instala por cima, e a estante continua.'), el('p', { class: 'fraco' }, 'São cerca de 250 MB: use o Wi-Fi. Depois de instalado, o botão Atualizar troca a versão com um toque.'), pe)
+  const url = await AT.apkNoSite().catch(() => ''); pe.replaceChildren(url ? el('a', { class: 'cheio', href: url }, 'Baixar o APK') : el('span', {}, 'O arquivo ainda não está no site. Peça a quem compartilhou o VozHQ com você.'))
+}
 $('atualizar').onclick = atualizarApp
 const procurarNova = async e => { const b = e.target; b.disabled = true; try { await AT.procurar(); botaoNova(); if (AT.nova) { fechar(); atualizarApp() } else b.textContent = 'Você já tem a mais recente' } catch { b.textContent = 'Sem internet agora' } }
 const JANELAS = { nuvem, vozes, personagens, dicionario: () => dicionario(), ajustes, ajuda, novidades, compartilhar: () => P.compartilhar(janela) }

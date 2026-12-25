@@ -3,8 +3,8 @@ import { VERSAO } from './guia.js'
 export const SITE = 'https://demetriomarcelo1-star.github.io/vozhq/'
 const pc = location.port === '47321', apk = !!window.VozNativa, casa = pc || apk ? SITE : new URL('../', import.meta.url).href
 const maior = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false }
-/** Sempre o APK mais recente. */
-export const APK = 'https://github.com/demetriomarcelo1-star/vozhq/releases/latest/download/VozHQ.apk'
+/** Endereço do APK, se houver um publicado para baixar. */
+export async function apkNoSite() { const r = await fetch('https://api.github.com/repos/demetriomarcelo1-star/vozhq/releases/latest'); return r.ok ? (await r.json()).assets?.find(a => /\.apk$/i.test(a.name))?.browser_download_url || '' : '' }
 export let nova = null
 /** Pergunta ao site qual é a versão mais recente. */
 export async function procurar() { const r = await fetch(casa + 'versao.json?t=' + Date.now(), { cache: 'no-store' }); if (!r.ok) throw Error('Sem resposta do site'); const v = await r.json(); return nova = maior(v.versao, VERSAO) ? v : null }
