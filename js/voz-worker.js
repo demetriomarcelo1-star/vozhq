@@ -33,12 +33,15 @@ export function codificar(texto) {
   return ids
 }
 function acaso(semente) { let a = semente >>> 0; return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 } }
+/** O modelo às vezes arrasta a fala (3 sílabas por segundo). Conversa de gente tem 5 a 6: aqui o andamento é acertado por sílabas. */
+export const silabas = t => (t.match(/[aeiouáéíóúâêôãõàüy]+/giu) || []).length
 const F = (d, s) => new ort.Tensor('float32', d, s)
 
 async function falar({ texto, mix, ritmo, passos }) {
   const ids = codificar(texto), n = ids.length, st = misturar(mix)
   const ti = new ort.Tensor('int64', BigInt64Array.from(ids, BigInt), [1, n]), tm = F(new Float32Array(n).fill(1), [1, 1, n]), ttl = F(st.ttl, [1, 50, 256])
-  const dur = Object.values(await S.dp.run({ text_ids: ti, style_dp: F(st.dp, [1, 8, 16]), text_mask: tm }))[0].data[0] / ritmo
+  const bruto = Object.values(await S.dp.run({ text_ids: ti, style_dp: F(st.dp, [1, 8, 16]), text_mask: tm }))[0].data[0]
+  const natural = silabas(texto) / 5.6 + (texto.match(/[.,!?;:]+/g) || []).length * .24 + .65, dur = bruto / (ritmo * Math.min(Math.max(1, 1.5 / ritmo), Math.max(.92, bruto / natural)))
   const emb = Object.values(await S.te.run({ text_ids: ti, style_ttl: ttl, text_mask: tm }))[0]
   const am = Math.floor(dur * 44100), L = Math.max(1, Math.ceil(am / 3072)), x = new Float32Array(144 * L), lm = F(new Float32Array(L).fill(1), [1, 1, L])
   let sem = 17; for (const c of texto) sem = Math.imul(sem, 31) + c.charCodeAt(0) | 0

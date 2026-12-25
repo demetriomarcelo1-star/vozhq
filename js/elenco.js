@@ -218,7 +218,7 @@ export function escalar(nome, { genero, idade, tipo, porte } = {}, usados = new 
   if (porte === 'fino' && genero !== 'f' && !idade && !usados.has('lauro')) return 'lauro'
   let h = 7; for (const c of nome) h = (h * 31 + c.charCodeAt(0)) >>> 0
   if (!genero) genero = 'm'
-  let pool = DUBLADORES.filter(d => d.genero === genero && d.id !== 'augusto' && d.id !== 'cecilia' && !['monstro', 'abismo', 'robo', 'armadura', 'titan', 'rocha', 'bruto'].includes(d.efeito) && d.id !== 'lauro' && (idade ? d.idade === idade : d.idade === 'adulto'))
+  let pool = DUBLADORES.filter(d => d.genero === genero && d.id !== 'augusto' && d.id !== 'cecilia' && !['monstro', 'abismo', 'robo', 'armadura', 'titan', 'rocha', 'bruto', 'divino'].includes(d.efeito) && d.id !== 'lauro' && (idade ? d.idade === idade : d.idade === 'adulto'))
   if (!pool.length) pool = DUBLADORES.filter(d => d.genero === genero)
   const livres = pool.filter(d => !usados.has(d.id)); if (livres.length) pool = livres
   return pool[h % pool.length].id

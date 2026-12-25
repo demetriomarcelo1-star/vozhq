@@ -3,28 +3,28 @@ import { chave, conhecida } from './texto.js'
 import { dublador, reconhecer, generoDoTexto, todosNomes } from './elenco.js'
 import { semelhanca } from './visao.js'
 
-// ritmo × tom × volume, pausa antes da próxima fala (ms), variação de altura, reverberação extra
+// ritmo × tom × volume; canto = quanto a voz sobe e desce; silencio = maior pausa dentro da fala (ms); pausa antes da próxima fala (ms); reverberação extra
 export const EMOCOES = {
-  Natural: { ritmo: 1, tom: 1, vol: 1, pausa: 260, cor: '#cfd3da' },
-  Alegria: { ritmo: 1.07, tom: 1.045, vol: 1.05, pausa: 220, cor: '#ffd23f' },
-  Entusiasmo: { ritmo: 1.1, tom: 1.05, vol: 1.12, pausa: 200, cor: '#ff9f1c' },
-  Ternura: { ritmo: .92, tom: 1.015, vol: .84, pausa: 380, cor: '#ff9ebb' },
-  Tristeza: { ritmo: .85, tom: .965, vol: .8, pausa: 520, cor: '#6fa8dc' },
-  Raiva: { ritmo: 1.08, tom: .985, vol: 1.22, pausa: 220, cor: '#ff4d3d', gas: .35 },
-  Grito: { ritmo: 1.04, tom: 1.07, vol: 1.32, pausa: 260, cor: '#ff2e2e', gas: .5, sala: .12 },
-  Medo: { ritmo: 1.1, tom: 1.06, vol: .9, pausa: 240, cor: '#a78bfa', tremor: .012 },
-  Urgência: { ritmo: 1.16, tom: 1.03, vol: 1.12, pausa: 110, cor: '#ff7a45' },
-  Surpresa: { ritmo: 1.05, tom: 1.075, vol: 1.08, pausa: 260, cor: '#5eead4' },
-  Suspense: { ritmo: .88, tom: .965, vol: .86, pausa: 560, cor: '#8b93ff', sala: .1 },
-  Ameaça: { ritmo: .88, tom: .93, vol: 1.02, pausa: 420, cor: '#c2413a', gas: .15 },
-  Ironia: { ritmo: .95, tom: 1.02, vol: .96, pausa: 340, cor: '#c4e538' },
-  Solene: { ritmo: .9, tom: .97, vol: 1.06, pausa: 420, cor: '#e7c77b', sala: .14 },
-  Determinação: { ritmo: 1.02, tom: .99, vol: 1.12, pausa: 260, cor: '#7bd88f' },
-  Dúvida: { ritmo: .96, tom: 1.03, vol: .95, pausa: 340, cor: '#93c5fd' },
-  Cansaço: { ritmo: .84, tom: .96, vol: .78, pausa: 480, cor: '#9aa3af' },
-  Dor: { ritmo: .9, tom: 1.03, vol: 1, pausa: 420, cor: '#e06666', gas: .2 },
-  Pensamento: { ritmo: .93, tom: .99, vol: .8, pausa: 420, cor: '#b8c0ff', sala: .22, filtro: 'pensamento' },
-  Sussurro: { ritmo: .9, tom: 1, vol: .55, pausa: 420, cor: '#94a3b8', filtro: 'sussurro' },
+  Natural: { ritmo: 1, tom: 1, canto: 1.15, silencio: 340, vol: 1, pausa: 260, cor: '#cfd3da' },
+  Alegria: { ritmo: 1.1, tom: 1.06, canto: 1.45, silencio: 260, vol: 1.05, pausa: 220, cor: '#ffd23f' },
+  Entusiasmo: { ritmo: 1.13, tom: 1.07, canto: 1.5, silencio: 240, vol: 1.12, pausa: 200, cor: '#ff9f1c' },
+  Ternura: { ritmo: 0.93, tom: 1.02, canto: 1.1, silencio: 420, vol: .84, pausa: 380, cor: '#ff9ebb' },
+  Tristeza: { ritmo: 0.84, tom: 0.96, canto: 0.9, silencio: 650, vol: .8, pausa: 520, cor: '#6fa8dc' },
+  Raiva: { ritmo: 1.12, tom: 1.0, canto: 1.4, silencio: 220, vol: 1.22, pausa: 220, cor: '#ff4d3d', gas: .35 },
+  Grito: { ritmo: 1.08, tom: 1.1, canto: 1.45, silencio: 240, vol: 1.32, pausa: 260, cor: '#ff2e2e', gas: .5, sala: .12 },
+  Medo: { ritmo: 1.14, tom: 1.08, canto: 1.4, silencio: 260, vol: .9, pausa: 240, cor: '#a78bfa', tremor: .012 },
+  Urgência: { ritmo: 1.2, tom: 1.05, canto: 1.35, silencio: 140, vol: 1.12, pausa: 110, cor: '#ff7a45' },
+  Surpresa: { ritmo: 1.12, tom: 1.1, canto: 1.6, silencio: 260, vol: 1.08, pausa: 260, cor: '#5eead4' },
+  Suspense: { ritmo: 0.88, tom: 0.965, canto: 1.05, silencio: 700, vol: .86, pausa: 560, cor: '#8b93ff', sala: .1 },
+  Ameaça: { ritmo: 0.88, tom: 0.93, canto: 1.1, silencio: 560, vol: 1.02, pausa: 420, cor: '#c2413a', gas: .15 },
+  Ironia: { ritmo: 0.96, tom: 1.02, canto: 1.5, silencio: 380, vol: .96, pausa: 340, cor: '#c4e538' },
+  Solene: { ritmo: 0.92, tom: 0.97, canto: 1.1, silencio: 520, vol: 1.06, pausa: 420, cor: '#e7c77b', sala: .14 },
+  Determinação: { ritmo: 1.05, tom: 1, canto: 1.25, silencio: 280, vol: 1.12, pausa: 260, cor: '#7bd88f' },
+  Dúvida: { ritmo: 0.99, tom: 1.04, canto: 1.45, silencio: 360, vol: .95, pausa: 340, cor: '#93c5fd' },
+  Cansaço: { ritmo: 0.83, tom: 0.96, canto: 0.75, silencio: 650, vol: .78, pausa: 480, cor: '#9aa3af' },
+  Dor: { ritmo: 0.92, tom: 1.04, canto: 1.3, silencio: 480, vol: 1, pausa: 420, cor: '#e06666', gas: .2 },
+  Pensamento: { ritmo: 0.95, tom: 0.99, canto: 1.05, silencio: 460, vol: .8, pausa: 420, cor: '#b8c0ff', sala: .22, filtro: 'pensamento' },
+  Sussurro: { ritmo: 0.92, tom: 1, canto: 1, silencio: 440, vol: .55, pausa: 420, cor: '#94a3b8', filtro: 'sussurro' },
 }
 const R = (s, i = 'iu') => new RegExp('(?<!\\p{L})(?:' + s + ')(?!\\p{L})', i)
 const PISTAS = [
@@ -73,16 +73,34 @@ export function interpretar(fala, voz, { ritmo = 1, atuacao = 1 } = {}) {
   const e = EMOCOES[fala.emocao] || EMOCOES.Natural, f = (fala.forca ?? .6) * atuacao, k = x => 1 + (x - 1) * f * 1.25
   const n = fala.texto.length
   return {
-    ritmo: Math.min(1.35, Math.max(.7, voz.ritmo * k(e.ritmo) * ritmo * (n > 170 ? 1.02 : n < 18 ? .95 : 1))),
+    canto: Math.min(2.2, Math.max(.4, k(e.canto) * (voz.canto || 1) * (fala.cantoF || 1) * (voz.efeito === 'robo' ? .6 : 1))), silencio: e.silencio,
+    ritmo: Math.min(1.6, Math.max(.6, voz.ritmo * k(e.ritmo) * (fala.ritmoF || 1) * ritmo * (n > 170 ? 1.02 : n < 18 ? .95 : 1))),
     tom: Math.min(1.32, Math.max(.7, voz.tom * k(e.tom))),
     volume: k(e.vol), gas: (e.gas || 0) * f, sala: (e.sala || 0), filtro: e.filtro || (fala.tipo === 'nuvem' ? 'pensamento' : ''), tremor: (e.tremor || 0) * f,
     pausa: Math.round(e.pausa * (/…$/.test(fala.texto) ? 1.45 : /[,;]$/.test(fala.texto) ? .5 : 1) / Math.max(.7, ritmo)), efeito: voz.efeito,
   }
 }
 
+// ───────── o jeito de cada um ─────────
+/** Aprende com a correção: emoção trocada, velocidade e entonação daquele personagem naquela emoção. */
+export function aprenderJeito(j, { de, para, ritmo, canto, forca, sempre }) {
+  j.por ||= {}; j.troca ||= {}
+  if (de && para && de !== para) { const t = j.troca[de] ||= {}; t[para] = (t[para] || 0) + 1; for (const k in t) if (k !== para) t[k] = Math.max(0, t[k] - 1) }
+  else if (de && j.troca[de]) for (const k in j.troca[de]) j.troca[de][k] = Math.max(0, j.troca[de][k] - 1)
+  if (sempre) j.por[para] = { ritmo, canto, forca }
+  return j
+}
+/** Devolve a fala do jeito aprendido. O que foi marcado à mão na própria fala sempre vence. */
+export function comJeito(f, j) {
+  if (!j || f.emocaoFixa) return f
+  const [t] = Object.entries(j.troca?.[f.emocao] || {}).sort((a, b) => b[1] - a[1]), emocao = t && t[1] >= 2 && EMOCOES[t[0]] ? t[0] : f.emocao
+  const v = Object.values(j.por || {}), med = k => v.length ? v.reduce((s, x) => s + (x[k] || 1), 0) / v.length : 1, p = j.por?.[emocao]
+  return { ...f, emocao, forca: p?.forca ?? f.forca, ritmoF: p?.ritmo ?? med('ritmo'), cantoF: p?.canto ?? med('canto') }
+}
+
 // ───────── quem fala ─────────
 let nomesRe
-const acharNome = s => { nomesRe ||= new RegExp('^(?:(?:o|a|meu|minha|caro|cara|grande|velho|poderoso) )?(' + todosNomes().sort((a, b) => b.length - a.length).map(x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')$', 'iu'); const m = s.trim().match(nomesRe); return m && reconhecer(m[1])?.nome }
+const acharNome = s => { nomesRe ||= new RegExp('^(?:(?:ei|oi|olá|o|a|meu|minha|caro|cara|grande|velho|poderoso) )?(' + todosNomes().sort((a, b) => b.length - a.length).map(x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')$', 'iu'); const m = s.trim().match(nomesRe); return m && reconhecer(m[1])?.nome }
 /** Primeiro personagem citado numa narração. */
 function primeiroNome(t, extras) { let m = null; for (const n of [...todosNomes(), ...extras]) { const i = t.search(new RegExp('(?<!\\p{L})' + n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?!\\p{L})', 'u')); if (i >= 0 && (!m || i < m[0] || i === m[0] && n.length > m[1].length)) m = [i, n] } if (!m) return ''; const r = reconhecer(m[1]); return /^(?:Brigada|Vingadores|Quarteto|X-Men|Liga|Jovens|Guardiões)/.test(r?.nome || m[1]) ? '' : r?.nome || m[1] }
 const maius = s => s.toLowerCase().replace(/(^|[ -])(\p{L})/gu, (m, a, b) => a + b.toUpperCase())

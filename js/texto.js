@@ -103,6 +103,7 @@ const CONTEXTO = [
   [re('(o que|quem|qual|onde|como|que) (isso|isto|aquilo|você|ele|ela)(?= (?:na|no|aqui|aí|ali|em|perto|atrás|debaixo) |[ ]?[?!])'), (m, a, b) => /^(?:como|que)$/i.test(a) && !/^(?:isso|isto|aquilo)$/i.test(b) || /^como$/i.test(a) ? m : a + ' é ' + b],
   [re('(o que|quem|qual) e(?= (?:aquilo|aquel[ea]|isso|isto|ess[ea]|voc[êe]|el[ea])(?: |[?!]))'), '$1 é'], [re('(el[ea]|isso|isto|aquilo) e(?= (?:uma?|muito|t[ãa]o|apenas) )'), '$1 é'],
   [new RegExp('(^|[.!?…,] *)so (?=(?:que|se|quando|quero|falta|pode|um|uma|o|a|eu|n[ãa]o|assim|isso|mais) )', 'giu'), '$1só '], [re('(estou|est[áa]|t[ôo]|t[áa]|ficar|fiquei|sozinho e) so(?=[.!?,…]|$)'), '$1 só'],
+  [/(^|[.!?…] *)(?:El|EL)(?=[,!]| (?:Johnny|Ben|Reed|Sue|Peter|Parker|Tony|Steve|Bruce|Clark|Logan|Scott|Jean|Voc[êe]|Garot[oa]|Rapaz|Cara|Amig[oa])\b)/gi, '$1Ei'], [re('que so(?= (?:existe|h[áa]|tem|voc[êe]|n[óo]s|faltava|restou|sobrou))'), 'que só'], [/[<(\[]\s*g[áa]s[pf?]*\s*[>)\]]/giu, '…'],
   [re('nto'), 'não'], [re('nep(?=[.!?,…]*$)'), 'né?'], [re('hlm+|hiim+'), 'hum'],
   [/(?<=\p{L})a-(?=l[oa]s?(?!\p{L}))/giu, 'á-'], [/(?<=\p{L})e-(?=l[oa]s?(?!\p{L}))/giu, 'ê-'], [re('arco-iris'), 'arco-íris'], [re('to(?= (?:bem|mal|aqui|indo|com|no|na|cansad))'), 'tô'], [re('q[l1]ie'), 'que'], [re('radio(?=[!?.,…]|$)'), 'rádio'],
   [re('sera'), 'será'], [re('hulas?'), 'hulk'], [re('(e)([ao])(?= \\p{L})'), '$1 $2'], [re('at(?=[,.!?])'), 'aí'],

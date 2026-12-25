@@ -8,7 +8,7 @@ import * as A from './audio.js'
 import * as IA from './ia.js'
 import { abrir as abrirArquivo, prosa, paragrafosPdf } from './arquivos.js'
 
-const VERSAO_ROTEIRO = 4
+const VERSAO_ROTEIRO = 5
 let obra = null, doc = null, falas = [], quadros = [], n = 1, i = 0, tocando = false, vez = 0, aoSair = () => {}
 export const atual = () => obra
 const arte = $('arte'), folha = $('folha'), palco = $('palco'), leitor = $('leitor')
@@ -95,7 +95,7 @@ function sentirProsa(fs) { let ant = null; for (const f of fs) { if (!f.emocaoFi
 export const consertarAcentos = async s => { await prepararTexto(); return T.consertarAcentos(s) }
 export async function textoDaPagina(d, p, giro = 0) { if (d.texto && !giro) { const t = (await d.texto(p)).map(x => x.s).join(' '); if (t.length > 80) return t } const c = document.createElement('canvas'); await d.pintar(p, c); if (giro) { const k = document.createElement('canvas'), h = Math.round(c.height * .55); k.width = c.width; k.height = h; const g = k.getContext('2d', { willReadFrequently: true }); g.translate(c.width / 2, h / 2); g.rotate(giro * Math.PI / 180); g.drawImage(c, -c.width / 2, -h / 2 - c.height * .02); return (await pedirVisao(k, false, null, true)).baloes.map(b => b.texto.replace(/\s+/g, ' ')).join(' \n ') } return (await pedirVisao(c, false, null, true)).baloes.map(b => b.texto.replace(/\s+/g, ' ')).join(' \n ') }
 export function garantirPapel(o, f) {
-  const p = o.elenco[f.quem]; if (p) return p
+  const p = o.elenco[f.quem]; if (p && !(p.auto && /^Voz \d/.test(f.quem) && ['otavio', 'morgana'].includes(p.voz) && !/divino|monstro/.test(p.auto))) return p
   if (f.quem === 'Narrador') return o.elenco[f.quem] = { voz: localStorage.getItem('vozhq.narrador') || 'augusto', tom: 1, ritmo: 1, efeito: null }
   const usados = new Set(Object.values(o.elenco).map(x => x.voz)), d = D.perfilDe(o.memoria, f.quem) || {}, x = f.perfil || {}
   const perfil = { genero: x.genero || d.genero || f.genero, idade: x.idade || d.idade || f.idade, tipo: x.tipo || d.tipo || f.especie, porte: d.porte }
@@ -199,7 +199,7 @@ function mostrar(j, mover = true) {
   i = j; const f = falas[j]; if (!f) return; obra.fala = j
   const cor = corDe(f.quem), p = garantirPapel(obra, f), leg = $('legenda'); leg.hidden = false; leitor.style.setProperty('--cor', cor)
   $('nomeFala').textContent = f.quem; $('nomeFala').classList.toggle('duvida', f.certeza < .5)
-  $('emoFala').textContent = f.emocao === 'Natural' ? 'Natural' : f.emocao + (f.forca > .8 ? ' forte' : '')
+  const fv = vestir(f); $('emoFala').textContent = fv.emocao === 'Natural' ? 'Natural' : fv.emocao + (fv.forca > .8 ? ' forte' : '')
   const r = $('rosto'); r.classList.toggle('foto', !!p.foto); if (p.foto) { const im = new Image(); im.onload = () => { const g = r.querySelector('canvas').getContext('2d'); g.drawImage(im, 0, 0, 144, 144) }; im.src = p.foto }
   $('textoFala').replaceChildren(...f.texto.split(/\s+/).filter(Boolean).flatMap((w, k) => [k ? ' ' : '', el('s', {}, w)])); $('textoFala').scrollTop = 0
   document.querySelectorAll('.item.on').forEach(x => x.classList.remove('on')); const it = $('falas').children[j]; if (it) { it.classList.add('on'); const c = $('falas'); if (!$('roteiro').hidden) c.scrollTo({ top: it.offsetTop - c.offsetTop - c.clientHeight * .3, behavior: 'smooth' }) }
@@ -221,7 +221,15 @@ function palavra(f, k) {
 }
 
 // ───────── dublagem ─────────
-const prepara = f => A.preparar(f, garantirPapel(obra, f), op)
+/** Jeito aprendido: "Voz 3" vale só nesta obra; personagem com nome e narrador valem em todas. */
+export const jeitos = () => { try { return JSON.parse(localStorage.getItem('vozhq.jeitos') || '{}') } catch { return {} } }
+const jeitoDe = q => /^Voz \d+$/.test(q) ? obra.memoria?.jeitos?.[q] : jeitos()[q]
+const vestir = f => D.comJeito(f, jeitoDe(f.quem))
+function ensinarJeito(q, licao) {
+  if (/^Voz \d+$/.test(q)) { const m = obra.memoria.jeitos ||= {}; D.aprenderJeito(m[q] ||= {}, licao) }
+  else { const t = jeitos(); D.aprenderJeito(t[q] ||= {}, licao); t[q].em = Date.now(); localStorage.setItem('vozhq.jeitos', JSON.stringify(t)) }
+}
+const prepara = f => A.preparar(vestir(f), garantirPapel(obra, f), op)
 const sistema = f => { const p = garantirPapel(obra, f); return p.voz.startsWith('sys:') ? p.voz.slice(4) : '' }
 function gravarAntes(f) { if (sistema(f)) return; const p = prepara(f); if (p.partes.length) p.gravar(0).catch(() => {}) }
 function adiantar(j, q = 3) { for (const f of falas.slice(j, j + q)) gravarAntes(f); if (j + q > falas.length && prox?.p === n + 1) for (const f of prox.falas.slice(0, j + q - falas.length)) gravarAntes(f) }
@@ -276,7 +284,7 @@ function tocarDe(j) { vez++; A.parar(); i = j; mostrar(j); rodar() }
 function miniatura(o, quem) { const p = o.elenco?.[quem]; return el('span', { class: 'mini', style: p?.foto ? `background-image:url(${p.foto});--cor:${corDe(quem)}` : `--cor:${corDe(quem)}` }, p?.foto ? null : icone(quem === 'Narrador' ? 'mic' : 'elenco')) }
 function desenharRoteiro() {
   $('falas').replaceChildren(...falas.map((f, j) => el('div', { class: 'item' + (j === i ? ' on' : '') + (f.certeza < .5 ? ' duvida' : ''), style: '--cor:' + corDe(f.quem), onclick: e => { if (!e.target.closest('button')) tocarDe(j) } },
-    miniatura(obra, f.quem), el('div', {}, el('b', {}, f.quem), el('small', {}, f.emocao), el('p', {}, f.texto)), el('button', { class: 'ic', 'aria-label': 'Editar fala', onclick: () => editar(j) }, icone('lapis')))),
+    miniatura(obra, f.quem), el('div', {}, el('b', {}, f.quem), el('small', {}, vestir(f).emocao), el('p', {}, f.texto)), el('button', { class: 'ic', 'aria-label': 'Editar fala', onclick: () => editar(j) }, icone('lapis')))),
   falas.length || doc?.tipo !== 'imagem' ? '' : el('p', { style: 'padding:10px;color:var(--luz2)' }, 'Nenhuma fala nesta página.'),
   doc ? el('button', { class: 'linha', style: 'margin:12px 10px', onclick: () => novaFala() }, 'Adicionar fala') : '', falas.length ? el('button', { class: 'linha', style: 'margin:0 10px 12px', onclick: exportar }, 'Salvar áudio da página') : '')
   if (falas.length) vestirProsa()
@@ -304,22 +312,24 @@ function pronuncia(texto, f, voltar) {
 }
 export function editar(j, nova = false) {
   const f = falas[j]; if (!f) return; const eraTocando = tocando; if (tocando) parar(); mostrar(j)
-  let quem = f.quem, emo = f.emocao, forca = f.forca ?? .6
+  const v0 = vestir(f); let quem = f.quem, emo = v0.emocao, forca = v0.forca ?? .6, ritmoF = v0.ritmoF || 1, cantoF = v0.cantoF || 1
   const nomes = [...new Set(['Narrador', ...falas.map(x => x.quem), ...Object.keys(obra.elenco)])]
   const fx = el('div', { class: 'fichas' }), outro = el('input', { type: 'text', placeholder: 'Outro nome. Ex.: Thor', list: 'conhecidos', id: 'novoNome', 'aria-label': 'Outro nome' }), dl = el('datalist', { id: 'conhecidos' }, E.PERSONAGENS.map(p => el('option', { value: p.nome })))
   const desenha = () => fx.replaceChildren(...nomes.map(x => el('button', { 'aria-pressed': String(x === quem), onclick: () => { quem = x; outro.value = ''; desenha() } }, obra.elenco[x]?.foto ? el('span', { class: 'f', style: `background-image:url(${obra.elenco[x].foto})` }) : el('i', { style: '--c:' + corDe(x) }), x))); desenha()
   outro.oninput = () => { if (outro.value.trim()) { quem = outro.value.trim(); desenha() } }
   const ex = el('div', { class: 'fichas' }), des2 = () => ex.replaceChildren(...Object.entries(D.EMOCOES).map(([k, v]) => el('button', { 'aria-pressed': String(k === emo), onclick: () => { emo = k; des2() } }, el('i', { style: '--c:' + v.cor }), k))); des2()
   const txt = el('textarea', { rows: 4, id: 'edTexto' }, f.texto), fr = el('input', { type: 'range', min: .2, max: 1, step: .05, value: forca, id: 'edForca', oninput: e => forca = +e.target.value })
+  const vr = el('input', { type: 'range', min: .7, max: 1.4, step: .05, value: ritmoF, id: 'edRitmo', 'aria-label': 'Velocidade', oninput: e => ritmoF = +e.target.value }), en = el('input', { type: 'range', min: .5, max: 1.6, step: .05, value: cantoF, id: 'edCanto', 'aria-label': 'Entonação', oninput: e => cantoF = +e.target.value }), sempre = el('input', { type: 'checkbox', id: 'edSempre' })
   const anon = /^Voz \d+$/.test(f.quem), todas = el('input', { type: 'checkbox', checked: anon, id: 'edTodas' })
-  const colher = () => ({ ...f, quem, texto: txt.value.replace(/\s+/g, ' ').trim(), emocao: emo, forca, emocaoFixa: true })
+  const colher = () => ({ ...f, quem, texto: txt.value.replace(/\s+/g, ' ').trim(), emocao: emo, forca, ritmoF, cantoF, emocaoFixa: true })
   janela(nova ? 'Nova fala' : 'Quem fala, e como?', el('h3', {}, 'Personagem'), fx, el('div', { style: 'margin-top:10px' }, outro, dl), f.quem !== 'Narrador' ? el('label', { class: 'chave' }, `Trocar “${f.quem}” na obra inteira`, todas) : null,
-    el('h3', {}, 'Emoção'), ex, el('div', { class: 'regua' }, el('span', {}, 'Intensidade'), fr), el('label', { htmlFor: 'edTexto' }, 'Texto'), txt,
+    el('h3', {}, 'Emoção'), ex, el('div', { class: 'regua' }, el('span', {}, 'Intensidade'), fr), el('div', { class: 'regua' }, el('span', {}, 'Velocidade'), vr), el('div', { class: 'regua' }, el('span', {}, 'Entonação'), en), el('label', { class: 'chave' }, 'Este personagem fala sempre assim nesta emoção', sempre), el('label', { htmlFor: 'edTexto' }, 'Texto'), txt,
     el('div', { class: 'pe' }, el('button', { class: 'cheio', onclick: salvarE }, 'Salvar'), el('button', { class: 'linha', onclick: async () => { const x = colher(); const tmp = { ...obra, elenco: { ...obra.elenco } }; A.ligar(); await A.dublar(A.preparar(x, garantirPapel(tmp, x), op), x).catch(e => recado(e.message)) } }, 'Ouvir'), el('button', { class: 'linha', onclick: () => { const antes = [...$('conteudo').childNodes]; pronuncia(txt.value, colher(), () => $('conteudo').replaceChildren(...antes)) } }, 'Corrigir pronúncia'), el('button', { class: 'linha', onclick: async () => { falas.splice(j, 1); await salvarRoteiro(); fechar(); desenharRoteiro(); if (falas.length) mostrar(Math.min(j, falas.length - 1)); else $('legenda').hidden = true } }, 'Excluir')),
-    el('p', { class: 'fraco' }, 'O leitor aprende com você: guarda as cores do figurino e a grafia corrigida para acertar nas próximas páginas.'))
+    el('p', { class: 'fraco' }, 'O leitor aprende com você: o figurino, a grafia, a emoção, a velocidade e a entonação de cada personagem.'))
   async function salvarE() {
     const x = colher(); if (!x.texto) return recado('Escreva o texto da fala'); const de = f.quem
     aprenderGrafia(f.texto, x.texto); x.certeza = 1; x.travado = true; falas[j] = x
+    ensinarJeito(quem, { de: f.emocaoFixa ? null : f.emocao, para: emo, ritmo: ritmoF, canto: cantoF, forca, sempre: sempre.checked })
     if (de !== quem) {
       T.registrarNomes([quem]); if (obra.elenco[de]?.foto && !obra.elenco[quem]?.foto && anon) { garantirPapel(obra, x); obra.elenco[quem].foto = obra.elenco[de].foto } else garantirPapel(obra, x)
       if (todas.checked) await trocarNome(de, quem); else if (f.visual) { obra.memoria.rostos = (obra.memoria.rostos || []).filter(r => !(r.nome === de && r.n < 3)); D.aprender(obra.memoria, quem, f.visual) }
