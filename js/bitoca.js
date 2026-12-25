@@ -1,4 +1,5 @@
 // VozHQ · Bitoca: ajudante que estuda a coleção sozinho e aprende com o uso. Tudo no aparelho.
+import * as Elenco from './elenco.js'
 import { $, el, icone, recado, op, guardarOp, corDe } from './util.js'
 import * as banco from './banco.js'
 import * as L from './leitor.js'
@@ -121,6 +122,9 @@ const ACOES_FALA = [
   [/partes? (?:que )?falta|falta\w* (?:alguma|partes|edicoes|numeros)|o que falta|incomplet/, () => { const l = [...new Map(obrasDe().filter(o => !o.demo).map(o => { const f = faltando(o, obrasDe()) || []; return f.length ? [o.serie + '|' + f.join(), `${(o.serie || o.titulo)}: ${f.slice(0, 8).join(', ')}`] : null }).filter(Boolean)).values()]; return l.length ? { t: 'Senti falta destas partes:', li: l.slice(0, 12) } : { t: 'Pelo que consigo numerar, nenhuma saga está com buraco.' } }],
 ]
 function conversa(q) {
+  const gp = q.match(/(?:personalidade|temperamento|jeito(?: de falar)?|voz) (?:e |tem )?(?:d[oae] |o |a )(.{3,40}?)\??$/), gq = gp && Elenco.reconhecer(gp[1]), gg = gp && Elenco.GENIOS[Elenco.genioDe(gp[1])]
+  if (gg) return { t: `${gq?.nome || gp[1].replace(/(^|[ -])\p{L}/gu, x => x.toUpperCase())} tem o jeito ${gg.rot.toLowerCase()}: ${gg.desc}. Voz de ${Elenco.dublador(Elenco.escalar(gq?.nome || gp[1])).nome}. Para mudar, abra Elenco durante a leitura e toque no personagem.` }
+  if (/quantos personagens|quais personagens (?:voce|o app) conhece/.test(q)) { const n = Elenco.quantos(); return { t: `Conheço ${n.principais} personagens com voz e personalidade próprias, e mais ${n.menores.toLocaleString('pt-BR')} da Marvel e da DC com voz escolhida pelo sexo e pelo lado, herói ou vilão.` } }
   if (/^(?:o que|oque|em que|no que|como|quais|qual)\b.*(?:voce|tu|bitoca).*(?:faz|fazer|capaz|ajud|serve|consegue|sabe fazer|pode)|(?:suas|tuas) (?:funcoes|habilidades|capacidades)|^(?:me )?ajud[ae](?: me)?$|^o que (?:da|posso) (?:pra |para )?(?:fazer|perguntar|pedir)/.test(q)) return oQueFaco()
   if (/quem (?:e|eh) (?:voce|vc|tu)|seu nome|como (?:voce )?se chama/.test(q)) return { t: 'Eu sou o Bitoca, o robozinho desta estante. Estudo suas revistas, leio sobre heróis e aprendo com você.', sug: ['O que você faz?', 'Conte uma curiosidade'] }
   if (/^(?:tudo (?:bem|bom|certo)|como (?:vai|voce esta|vc esta)|beleza)/.test(q)) return { t: 'Tudo certo por aqui, antena ligada e bateria cheia. E você, qual vai ser a leitura de hoje?', sug: ['O que eu leio agora?'] }

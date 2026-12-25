@@ -8,7 +8,7 @@ import * as A from './audio.js'
 import * as IA from './ia.js'
 import { abrir as abrirArquivo, prosa, paragrafosPdf } from './arquivos.js'
 
-const VERSAO_ROTEIRO = 5
+const VERSAO_ROTEIRO = 6
 let obra = null, doc = null, falas = [], quadros = [], n = 1, i = 0, tocando = false, vez = 0, aoSair = () => {}
 export const atual = () => obra
 const arte = $('arte'), folha = $('folha'), palco = $('palco'), leitor = $('leitor')
@@ -16,7 +16,7 @@ const arte = $('arte'), folha = $('folha'), palco = $('palco'), leitor = $('leit
 // ───────── dicionários ─────────
 let palavras
 export function prepararTexto() {
-  return palavras ||= fetch('./modelos/palavras.txt').then(r => r.text()).then(t => { T.carregarPalavras(t); T.registrarNomes([...E.todosNomes(), ...E.LUGARES]); recarregarPronuncias() })
+  return palavras ||= Promise.all([fetch('./modelos/palavras.txt').then(r => r.text()), E.carregarMundo()]).then(([t]) => { T.carregarPalavras(t); T.registrarNomes([...E.todosNomes(), ...E.LUGARES]); recarregarPronuncias() })
 }
 export const minhasPronuncias = () => { try { return JSON.parse(localStorage.getItem('vozhq.pron') || '[]') } catch { return [] } }
 export function recarregarPronuncias() { T.definirPronuncias([...E.PRONUNCIAS, ...minhasPronuncias()]) }
@@ -95,11 +95,11 @@ function sentirProsa(fs) { let ant = null; for (const f of fs) { if (!f.emocaoFi
 export const consertarAcentos = async s => { await prepararTexto(); return T.consertarAcentos(s) }
 export async function textoDaPagina(d, p, giro = 0) { if (d.texto && !giro) { const t = (await d.texto(p)).map(x => x.s).join(' '); if (t.length > 80) return t } const c = document.createElement('canvas'); await d.pintar(p, c); if (giro) { const k = document.createElement('canvas'), h = Math.round(c.height * .55); k.width = c.width; k.height = h; const g = k.getContext('2d', { willReadFrequently: true }); g.translate(c.width / 2, h / 2); g.rotate(giro * Math.PI / 180); g.drawImage(c, -c.width / 2, -h / 2 - c.height * .02); return (await pedirVisao(k, false, null, true)).baloes.map(b => b.texto.replace(/\s+/g, ' ')).join(' \n ') } return (await pedirVisao(c, false, null, true)).baloes.map(b => b.texto.replace(/\s+/g, ' ')).join(' \n ') }
 export function garantirPapel(o, f) {
-  const p = o.elenco[f.quem]; if (p && !(p.auto && /^Voz \d/.test(f.quem) && ['otavio', 'morgana'].includes(p.voz) && !/divino|monstro/.test(p.auto))) return p
+  const p = o.elenco[f.quem]; if (p && !(p.auto && /^Voz \d/.test(f.quem) && ['otavio', 'morgana'].includes(p.voz) && !/divino|monstro/.test(p.auto)) && !(p.auto && E.reconhecer(f.quem)?.novo)) return p
   if (f.quem === 'Narrador') return o.elenco[f.quem] = { voz: localStorage.getItem('vozhq.narrador') || 'augusto', tom: 1, ritmo: 1, efeito: null }
   const usados = new Set(Object.values(o.elenco).map(x => x.voz)), d = D.perfilDe(o.memoria, f.quem) || {}, x = f.perfil || {}
   const perfil = { genero: x.genero || d.genero || f.genero, idade: x.idade || d.idade || f.idade, tipo: x.tipo || d.tipo || f.especie, porte: d.porte }
-  return o.elenco[f.quem] = { voz: E.escalar(f.quem, perfil, usados), tom: 1, ritmo: 1, efeito: null, auto: assina(perfil) }
+  return o.elenco[f.quem] = { voz: E.escalar(f.quem, perfil, usados), tom: E.tomDe(f.quem), ritmo: 1, efeito: null, ...(E.reconhecer(f.quem)?.novo ? {} : { auto: assina(perfil) }) }
 }
 const assina = p => [p.genero || 'm', p.idade || '', p.tipo || '', p.porte || ''].join('/')
 /** Com mais páginas lidas, o app conhece melhor cada um: acerta a voz que ele mesmo escolheu, nunca a que você escolheu. */
@@ -224,7 +224,9 @@ function palavra(f, k) {
 /** Jeito aprendido: "Voz 3" vale só nesta obra; personagem com nome e narrador valem em todas. */
 export const jeitos = () => { try { return JSON.parse(localStorage.getItem('vozhq.jeitos') || '{}') } catch { return {} } }
 const jeitoDe = q => /^Voz \d+$/.test(q) ? obra.memoria?.jeitos?.[q] : jeitos()[q]
-const vestir = f => D.comJeito(f, jeitoDe(f.quem))
+const genio = q => jeitoDe(q)?.genio ?? E.genioDe(q)
+const vestir = f => D.comJeito(f, jeitoDe(f.quem), f.quem === 'Narrador' ? null : E.GENIOS[genio(f.quem)])
+function darGenio(q, g) { if (/^Voz \d+$/.test(q)) ((obra.memoria.jeitos ||= {})[q] ||= {}).genio = g; else { const t = jeitos(); (t[q] ||= {}).genio = g; t[q].em = Date.now(); localStorage.setItem('vozhq.jeitos', JSON.stringify(t)) } }
 function ensinarJeito(q, licao) {
   if (/^Voz \d+$/.test(q)) { const m = obra.memoria.jeitos ||= {}; D.aprenderJeito(m[q] ||= {}, licao) }
   else { const t = jeitos(); D.aprenderJeito(t[q] ||= {}, licao); t[q].em = Date.now(); localStorage.setItem('vozhq.jeitos', JSON.stringify(t)) }
@@ -314,9 +316,9 @@ export function editar(j, nova = false) {
   const f = falas[j]; if (!f) return; const eraTocando = tocando; if (tocando) parar(); mostrar(j)
   const v0 = vestir(f); let quem = f.quem, emo = v0.emocao, forca = v0.forca ?? .6, ritmoF = v0.ritmoF || 1, cantoF = v0.cantoF || 1
   const nomes = [...new Set(['Narrador', ...falas.map(x => x.quem), ...Object.keys(obra.elenco)])]
-  const fx = el('div', { class: 'fichas' }), outro = el('input', { type: 'text', placeholder: 'Outro nome. Ex.: Thor', list: 'conhecidos', id: 'novoNome', 'aria-label': 'Outro nome' }), dl = el('datalist', { id: 'conhecidos' }, E.PERSONAGENS.map(p => el('option', { value: p.nome })))
+  const fx = el('div', { class: 'fichas' }), outro = el('input', { type: 'text', placeholder: 'Outro nome. Ex.: Thor', list: 'conhecidos', id: 'novoNome', 'aria-label': 'Outro nome' }), dl = el('datalist', { id: 'conhecidos' })
   const desenha = () => fx.replaceChildren(...nomes.map(x => el('button', { 'aria-pressed': String(x === quem), onclick: () => { quem = x; outro.value = ''; desenha() } }, obra.elenco[x]?.foto ? el('span', { class: 'f', style: `background-image:url(${obra.elenco[x].foto})` }) : el('i', { style: '--c:' + corDe(x) }), x))); desenha()
-  outro.oninput = () => { if (outro.value.trim()) { quem = outro.value.trim(); desenha() } }
+  outro.oninput = () => { dl.replaceChildren(...E.sugerir(outro.value).map(n => el('option', { value: n }))); if (outro.value.trim()) { quem = outro.value.trim(); desenha() } }
   const ex = el('div', { class: 'fichas' }), des2 = () => ex.replaceChildren(...Object.entries(D.EMOCOES).map(([k, v]) => el('button', { 'aria-pressed': String(k === emo), onclick: () => { emo = k; des2() } }, el('i', { style: '--c:' + v.cor }), k))); des2()
   const txt = el('textarea', { rows: 4, id: 'edTexto' }, f.texto), fr = el('input', { type: 'range', min: .2, max: 1, step: .05, value: forca, id: 'edForca', oninput: e => forca = +e.target.value })
   const vr = el('input', { type: 'range', min: .7, max: 1.4, step: .05, value: ritmoF, id: 'edRitmo', 'aria-label': 'Velocidade', oninput: e => ritmoF = +e.target.value }), en = el('input', { type: 'range', min: .5, max: 1.6, step: .05, value: cantoF, id: 'edCanto', 'aria-label': 'Entonação', oninput: e => cantoF = +e.target.value }), sempre = el('input', { type: 'checkbox', id: 'edSempre' })
@@ -364,10 +366,11 @@ export function estudio(nome) {
     const c = $('conteudo'), y = c.scrollTop
     const outros = Object.keys(obra.elenco).filter(x => x !== nome)
     janela('A voz de ' + nome, reg('Altura', 'tom', .8, 1.25), reg('Ritmo', 'ritmo', .75, 1.3),
+      nome === 'Narrador' ? null : el('div', { class: 'regua', style: 'grid-template-columns:150px 1fr' }, el('span', {}, 'Personalidade'), el('select', { id: 'genio', 'aria-label': 'Personalidade', onchange: e => { darGenio(nome, e.target.value); salvarObra(obra); desenharRoteiro(); ouvir(nome, p) } }, [['', 'Nenhuma em especial'], ...Object.entries(E.GENIOS).map(([k, g]) => [k, `${g.rot}: ${g.desc}`])].map(([k, v]) => el('option', { value: k, selected: (genio(nome) || '') === k }, v)))),
       el('div', { class: 'regua', style: 'grid-template-columns:150px 1fr' }, el('span', {}, 'Efeito'), el('select', { 'aria-label': 'Efeito', onchange: e => { p.efeito = e.target.value; salvarObra(obra); ouvir(nome, p) } }, Object.entries(ef).map(([k, v]) => el('option', { value: k, selected: (p.efeito ?? E.dublador(p.voz).efeito) === k }, v)))),
       el('h3', {}, 'Vozes masculinas'), el('div', { class: 'vozes' }, E.DUBLADORES.filter(d => d.genero === 'm').map(d => card(d.id, d.nome, d.desc))), el('h3', {}, 'Vozes femininas'), el('div', { class: 'vozes' }, E.DUBLADORES.filter(d => d.genero === 'f').map(d => card(d.id, d.nome, d.desc))),
       sv.length ? [el('h3', {}, 'Vozes deste aparelho'), el('p', { class: 'fraco' }, 'No Microsoft Edge, as marcadas “Online (Natural)” usam a internet da Microsoft.'), el('div', { class: 'vozes' }, sv.map(v => card('sys:' + v.name, v.name.replace(/^Microsoft /, '').replace(/ - .*/, ''), v.localService ? 'No aparelho' : 'Pela internet')))] : null,
-      nome !== 'Narrador' ? [el('h3', {}, 'É outro personagem?'), el('div', { style: 'display:grid;grid-template-columns:1fr auto;gap:8px' }, el('input', { type: 'text', id: 'renomear', list: 'conhecidos2', placeholder: 'Nome certo ou personagem com quem unir', 'aria-label': 'Novo nome' }), el('datalist', { id: 'conhecidos2' }, [...outros, ...E.PERSONAGENS.map(x => x.nome)].map(v => el('option', { value: v }))), el('button', { class: 'linha', onclick: async () => { const v = $('renomear').value.trim(); if (!v || v === nome) return; await trocarNome(nome, v); await salvarRoteiro(); await salvarObra(obra); desenharRoteiro(); if (falas.length) mostrar(i, false); abrirElenco() } }, 'Aplicar'))] : null)
+      nome !== 'Narrador' ? [el('h3', {}, 'É outro personagem?'), el('div', { style: 'display:grid;grid-template-columns:1fr auto;gap:8px' }, el('input', { type: 'text', id: 'renomear', list: 'conhecidos2', placeholder: 'Nome certo ou personagem com quem unir', 'aria-label': 'Novo nome', oninput: e => $('conhecidos2').replaceChildren(...[...outros.filter(x => x.toLowerCase().includes(e.target.value.toLowerCase())), ...E.sugerir(e.target.value)].map(v => el('option', { value: v }))) }), el('datalist', { id: 'conhecidos2' }, outros.map(v => el('option', { value: v }))), el('button', { class: 'linha', onclick: async () => { const v = $('renomear').value.trim(); if (!v || v === nome) return; await trocarNome(nome, v); await salvarRoteiro(); await salvarObra(obra); desenharRoteiro(); if (falas.length) mostrar(i, false); abrirElenco() } }, 'Aplicar'))] : null)
     $('conteudo').scrollTop = y
   }
   desenhar()

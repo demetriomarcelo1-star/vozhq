@@ -1,5 +1,7 @@
 // VozHQ · Elenco: dubladores (vozes) e personagens.
-import { chave } from './texto.js'
+import { chave, conhecida } from './texto.js'
+import { GENTE, GENIOS, MARCADOS } from './gente.js'
+export { GENIOS }
 
 // Estilos-base do Supertonic 3: F1–F5 = 0–4 · M1–M5 = 5–9. Misturar estilos cria timbres inéditos.
 // mix: {estilo: peso} · tom: altura (muda também o "tamanho" da voz) · ritmo: velocidade natural
@@ -185,11 +187,40 @@ Capitão Haddock|Haddock|zeca
 Conan||tonhao
 Tex|Tex Willer|heitor`.split('\n').map(l => { const [nome, al, voz] = l.split('|'); return { nome, outros: al ? al.split(',') : [], voz } })
 
+// Junta o elenco grande (gente.js): nomes, vozes e temperamentos.
+{
+  const base = new Map(); for (const f of FICHAS) { const a = base.get(f.nome); if (a) f.fora = a.outros.push(...f.outros.filter(n => !a.outros.includes(n))) || 1; else base.set(f.nome, f) }
+  for (let i = FICHAS.length; i--;) if (FICHAS[i].fora) FICHAS.splice(i, 1)
+  for (const l of GENTE.trim().split('\n')) {
+    const [, voz, genio, gente] = l.match(/^(\S+) (\w+): (.+)$/)
+    for (const g of gente.split('; ')) {
+      const [, nome, al] = g.match(/^([^(]+)(?:\((.+)\))?$/), outros = al ? al.split(',') : [], f = base.get(nome)
+      if (f) { f.genio ||= genio; f.outros.push(...outros.filter(n => !f.outros.includes(n))) } else { const x = { nome, outros, voz: voz === '=' ? 'rafael' : voz, genio, novo: true }; base.set(nome, x); FICHAS.push(x) }
+    }
+  }
+}
 export const PERSONAGENS = FICHAS
 const porNome = new Map()
 for (const f of FICHAS) for (const n of [f.nome, ...f.outros]) if (!porNome.has(chave(n))) porNome.set(chave(n), f)
-export const reconhecer = n => porNome.get(chave(n))
-export const todosNomes = () => FICHAS.flatMap(f => [f.nome, ...f.outros])
+/** Os milhares de personagens menores da Marvel e da DC (mundo.txt): sexo, lado e identidade. */
+const mundo = new Map(), grafia = []
+let abrindo
+export const carregarMundo = () => abrindo ||= fetch('./mundo.txt').then(r => { if (!r.ok) throw Error('elenco ausente'); return r.text() }).then(t => { for (const l of t.split('\n')) { const [n, real] = l.slice(2).split('|'), x = l.slice(0, 2); grafia.push(n); for (const k of [n, real]) if (k && !mundo.has(chave(k))) mundo.set(chave(k), x) } }).catch(e => { abrindo = null; console.warn('elenco', e.message) })
+const doMundo = n => mundo.get(chave(n))
+const sorte = n => { let h = 7; for (const c of chave(n)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h }
+export const quantos = () => ({ principais: FICHAS.length, menores: grafia.length })
+/** Cada um com sua altura: quem divide o mesmo dublador não fica com a voz idêntica. */
+export const tomDe = n => { const f = porNome.get(chave(n)); return f ? f.novo ? .955 + sorte(n) % 10 / 100 : 1 : doMundo(n) ? .955 + sorte(n) % 10 / 100 : 1 }
+export function sugerir(t) {
+  const k = chave(t), a = [], b = []; if (k.length < 2) return []
+  for (const f of FICHAS) for (const n of [f.nome, ...f.outros]) { const c = chave(n); if (c.startsWith(k)) { n === f.nome ? a.push(f.nome) : b.unshift(f.nome); break } if (c.includes(' ' + k)) { b.push(f.nome); break } }
+  if (k.length > 2 && a.length + b.length < 12) for (const n of grafia) if (chave(n).startsWith(k)) { b.push(n); if (b.length > 14) break }
+  return [...new Set([...a, ...b])].slice(0, 14)
+}
+export const reconhecer = n => porNome.get(chave(n)) || undefined
+/** Nomes procurados no texto. Os novos que também são palavras comuns ("Magia", "Forja") só valem quando você os escreve. */
+export const todosNomes = () => FICHAS.flatMap(f => [f.nome, ...f.outros].filter(n => !f.novo || n.length > 3 && (MARCADOS.includes(n) || !(/^\S+$/.test(n) && conhecida(n)))))
+export const genioDe = n => { const f = porNome.get(chave(n)); if (f) return f.genio || ''; const m = doMundo(n); return m ? { h: ['her', 'ani', 'hon', 'mil'], v: ['vil', 'fer', 'fri'], n: ['hon', 'sar', 'som'] }[m[1]][sorte(n) % (m[1] === 'h' ? 4 : 3)] : '' }
 // Só para grafia correta (não são personagens).
 export const LUGARES = 'Vingadores,Nova York,X-Men,Liga da Justiça,Quarteto Fantástico,Defensores,Guardiões da Galáxia,Asgard,Midgard,Svartalfheim,Jotunheim,Niflheim,Muspelheim,Alfheim,Nidavellir,Vanaheim,Valhalla,Bifrost,Bronx,Brownstone,Mjolnir,Gotham,Metrópolis,Wakanda,Atlântida,Krypton,Terra,Marte,Nova Jersey,Brooklyn,Manhattan,Queens,Estados Unidos,Brasil,São Paulo,Rio de Janeiro,Homens-Lava,Mestres do Terror,Clarim Diário,Asilo Arkham,Marvel,Stan Lee,Jack Kirby,Deus,Natal'.split(',')
 
@@ -204,6 +235,7 @@ const CRI = /^(?:menino|menina|garotinh[oa]|crian[çc]a|beb[êe]|filh[oa]|neto|n
 /** Escolhe um dublador coerente e ainda não usado para o personagem. */
 export function escalar(nome, { genero, idade, tipo, porte } = {}, usados = new Set()) {
   const f = reconhecer(nome); if (f) return f.voz
+  const w = doMundo(nome); if (w && !idade && !tipo && !/^\S{1,4}$/.test(nome)) { const l = { mh: ['rafael', 'heitor', 'bruno', 'murilo', 'gael'], mv: ['ciro', 'dante', 'tonhao', 'heitor'], mn: ['zeca', 'dante', 'bruno', 'murilo'], fh: ['helena', 'marina', 'bia', 'lia'], fv: ['valentina', 'morgana', 'helena'], fn: ['marina', 'lia', 'valentina'] }[w], v = l.filter(x => !usados.has(x)); return (v.length ? v : l)[sorte(nome) % (v.length || l.length)] }
   if (/^narra/i.test(nome)) return 'augusto'
   const ps = nome.split(/[\s.-]+/)
   if (ps.some(p => FEM.test(p))) genero = 'f' // o nome vale mais que o desenho

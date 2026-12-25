@@ -91,18 +91,23 @@ export function aprenderJeito(j, { de, para, ritmo, canto, forca, sempre }) {
   return j
 }
 /** Devolve a fala do jeito aprendido. O que foi marcado à mão na própria fala sempre vence. */
-export function comJeito(f, j) {
-  if (!j || f.emocaoFixa) return f
+export function comJeito(f, j, g) {
+  if (f.emocaoFixa || !j && !g) return f
+  if (g) { // temperamento: colore as falas neutras e dá o andamento da pessoa
+    const x = { ...f, ritmoF: g.ritmo, cantoF: g.canto }; if (g.base && f.emocao === 'Natural' && f.tipo !== 'nuvem') { x.emocao = g.base; x.forca = g.forca }
+    if (!j?.por && !j?.troca) return x; f = x
+  }
   const [t] = Object.entries(j.troca?.[f.emocao] || {}).sort((a, b) => b[1] - a[1]), emocao = t && t[1] >= 2 && EMOCOES[t[0]] ? t[0] : f.emocao
   const v = Object.values(j.por || {}), med = k => v.length ? v.reduce((s, x) => s + (x[k] || 1), 0) / v.length : 1, p = j.por?.[emocao]
-  return { ...f, emocao, forca: p?.forca ?? f.forca, ritmoF: p?.ritmo ?? med('ritmo'), cantoF: p?.canto ?? med('canto') }
+  return { ...f, emocao, forca: p?.forca ?? f.forca, ritmoF: p?.ritmo ?? (v.length ? med('ritmo') : f.ritmoF || 1), cantoF: p?.canto ?? (v.length ? med('canto') : f.cantoF || 1) }
 }
 
 // ───────── quem fala ─────────
 let nomesRe
 const acharNome = s => { nomesRe ||= new RegExp('^(?:(?:ei|oi|olá|o|a|meu|minha|caro|cara|grande|velho|poderoso) )?(' + todosNomes().sort((a, b) => b.length - a.length).map(x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')$', 'iu'); const m = s.trim().match(nomesRe); return m && reconhecer(m[1])?.nome }
 /** Primeiro personagem citado numa narração. */
-function primeiroNome(t, extras) { let m = null; for (const n of [...todosNomes(), ...extras]) { const i = t.search(new RegExp('(?<!\\p{L})' + n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?!\\p{L})', 'u')); if (i >= 0 && (!m || i < m[0] || i === m[0] && n.length > m[1].length)) m = [i, n] } if (!m) return ''; const r = reconhecer(m[1]); return /^(?:Brigada|Vingadores|Quarteto|X-Men|Liga|Jovens|Guardiões)/.test(r?.nome || m[1]) ? '' : r?.nome || m[1] }
+let achaPrimeiro
+function primeiroNome(t, extras) { const escapa = x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); achaPrimeiro ||= new RegExp('(?<!\\p{L})(?:' + todosNomes().sort((a, b) => b.length - a.length).map(escapa).join('|') + ')(?!\\p{L})', 'u'); const p0 = t.match(achaPrimeiro); let m = p0 && [p0.index, p0[0]]; for (const n of extras) { const i = t.search(new RegExp('(?<!\\p{L})' + escapa(n) + '(?!\\p{L})', 'u')); if (i >= 0 && (!m || i < m[0] || i === m[0] && n.length > m[1].length)) m = [i, n] } if (!m) return ''; const r = reconhecer(m[1]); return /^(?:Brigada|Vingadores|Quarteto|X-Men|Liga|Jovens|Guardiões)/.test(r?.nome || m[1]) ? '' : r?.nome || m[1] }
 const maius = s => s.toLowerCase().replace(/(^|[ -])(\p{L})/gu, (m, a, b) => a + b.toUpperCase())
 /** Nome chamado no vocativo: "Achei que não viria, Jan!" → Vespa (é com quem se fala, não quem fala). */
 export function vocativo(t, extras = []) {
@@ -114,7 +119,7 @@ export function vocativo(t, extras = []) {
 }
 export function apresentacao(t, extras = []) {
   const m = t.match(/(?:^|[.!?…,]\s*)(?:eu sou|sou eu,|aqui (?:é|fala)|meu nome é|pode me chamar de|me chamo)\s+(?:o |a )?([^,.!?…]{2,30})/iu)
-  if (m) { const n = acharNome(m[1]) || extras.find(x => chave(x) === chave(m[1].trim())); if (n) return n; if (/^\p{Lu}\p{L}+(?: \p{Lu}\p{L}+)?$/u.test(m[1].trim())) return m[1].trim(); const tt = m[1].trim().match(/^(?:(?:bar[ãa]o|baronesa|doutora?|dr|dra|capit[ãa]o?|rei|rainha|pr[íi]ncipe|princesa|professora?|coronel|general|sargento|lorde|lady|conde|condessa|mestre|madame|senhora?|homem|mulher|garot[oa]) \p{L}{3,}(?:-\p{L}+)?)$/iu); if (tt) return maius(tt[0]); if (/meu nome|me chamo|chamar de/i.test(m[0]) && /^\p{L}{3,}(?: \p{L}{3,})?$/u.test(m[1].trim())) return maius(m[1].trim()) }
+  if (m) { const n = acharNome(m[1]) || reconhecer(m[1].trim())?.nome || extras.find(x => chave(x) === chave(m[1].trim())); if (n) return n; if (/^\p{Lu}\p{L}+(?: \p{Lu}\p{L}+)?$/u.test(m[1].trim())) return m[1].trim(); const tt = m[1].trim().match(/^(?:(?:bar[ãa]o|baronesa|doutora?|dr|dra|capit[ãa]o?|rei|rainha|pr[íi]ncipe|princesa|professora?|coronel|general|sargento|lorde|lady|conde|condessa|mestre|madame|senhora?|homem|mulher|garot[oa]) \p{L}{3,}(?:-\p{L}+)?)$/iu); if (tt) return maius(tt[0]); if (/meu nome|me chamo|chamar de/i.test(m[0]) && /^\p{L}{3,}(?: \p{L}{3,})?$/u.test(m[1].trim())) return maius(m[1].trim()) }
   if (/(?:^|[.!…] ?)hulk (?:esmaga|quer|odeia|vai|n[ãa]o|é o)(?!\p{L})/iu.test(t)) return 'Hulk'
   if (/(?:estou|fiquei|estou mesmo|t[ôo]) (?:mesmo |completamente |totalmente |toda )?invis[íi]vel/iu.test(t)) return 'Mulher Invisível'
   if (/(?<!\p{L})em chamas!/iu.test(t) && t.length < 40) return 'Tocha Humana'

@@ -1,6 +1,6 @@
 // VozHQ Dublagem · Estante, importação, ajustes e ajuda.
 import { $, el, icone, recado, janela, fechar, op, guardarOp, baixar, pct, corDe } from './util.js'
-import { DUBLADORES } from './elenco.js'
+import { DUBLADORES, carregarMundo } from './elenco.js'
 import * as banco from './banco.js'
 import * as L from './leitor.js'
 import * as A from './audio.js'
@@ -314,4 +314,4 @@ if (navigator.serviceWorker && !nativoPc && !window.crossOriginIsolated && !sess
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol) && !nativoPc && !window.VozNativa) navigator.serviceWorker.register('./sw.js?v=' + VERSAO).catch(e => console.warn('offline', e))
 verNova(); setInterval(verNova, 36e5); addEventListener('online', verNova); addEventListener('visibilitychange', () => document.hidden || verNova())
 banco.saude().then(ok => ok || semEspaco('disco', 0))
-window.vozhqPronto = true
+carregarMundo(); window.vozhqPronto = true
