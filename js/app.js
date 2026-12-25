@@ -9,6 +9,7 @@ import * as A from './audio.js'
 import * as IA from './ia.js'
 import * as B from './bitoca.js'
 import * as N from './nuvem.js'
+import * as MD from './meudrive.js'
 import { expandir, assinar, iguais } from './acervo.js'
 import { VERSAO, NOVIDADES, GUIA, normal } from './guia.js'
 import { abrir as abrirArquivo, ACEITOS, IMG as EH_IMG, ext, info, natural, nomeBr } from './arquivos.js'
@@ -212,8 +213,18 @@ function adicionar() {
   janela('Trazer histórias', el('div', { class: 'trazer' }, el('button', { onclick: () => $('escolherArquivos').click() }, el('b', {}, 'Arquivos'), el('span', {}, 'Um ou vários, avulsos ou compactados')),
     pastaOk || window.VozNativa?.pasta ? el('button', { onclick: () => window.VozNativa?.pasta ? window.VozNativa.pasta() : $('escolherPasta').click() }, el('b', {}, 'Pasta inteira'), el('span', {}, 'Com todas as subpastas')) : null,
     nativoPc ? el('button', { onclick: escolherPastaPc }, el('b', {}, 'Ligar uma pasta do PC'), el('span', {}, 'Acompanha a pasta, sem copiar nada')) : null,
+    window.VozNativa ? null : el('button', { id: 'doDrive', onclick: () => meuDrive() }, el('b', {}, 'Buscar no meu Drive'), el('span', {}, 'Livros, documentos, revistas e pastas que já estão lá')),
     window.VozNativa ? null : el('button', { onclick: nuvem }, el('b', {}, 'Nuvem'), el('span', {}, N.ligada() ? 'Ligada ao seu Google Drive' : 'Sua estante em qualquer aparelho'))),
     el('p', { class: 'fraco', style: 'margin-top:20px' }, 'Leituras: PDF, CBZ, CBR, CB7, CBT, EPUB, FB2, DOCX, TXT e imagens. Pacotes: ZIP, RAR, 7Z, TAR, GZ, BZ2 e XZ, com revistas, livros ou pastas dentro.'), el('p', { class: 'fraco' }, 'Repetidas são reconhecidas pelo conteúdo e ficam de fora, mesmo com outro nome ou formato.'), el('button', { class: 'linha', onclick: varrerRepetidas }, 'Procurar repetidas na estante'))
+}
+
+/** Arquivos que a pessoa já tem no Google Drive. Com cadeado ligado, pede a senha antes. */
+function meuDrive(liberado) {
+  if (CD.ativo() && !liberado) return CD.pedir('Digite a senha para procurar no seu Google Drive.', () => meuDrive(true))
+  const ir = () => MD.entrar(N.cliente(), N.cfg.conta); if (MD.pronto()) return MD.abrir(importar, ir)
+  if (!N.cliente()) return nuvem()
+  janela('Buscar no meu Drive', el('p', {}, 'O Google vai pedir sua permissão para o VozHQ ler os seus arquivos. É só leitura: o app não muda nem apaga nada, e a permissão vence em uma hora.'),
+    el('p', {}, 'Se aparecer “O Google não verificou este app”, toque em Avançado e depois em Acessar VozHQ. O aviso é normal em apps pessoais como este.'), el('div', { class: 'pe' }, el('button', { class: 'cheio', onclick: ir }, 'Continuar com o Google'), el('button', { class: 'linha', onclick: adicionar }, 'Voltar')))
 }
 
 // ───────── nuvem ─────────
@@ -227,7 +238,7 @@ function nuvem() {
   const op1 = (m, t, d) => el('label', { class: 'modo' }, el('input', { type: 'radio', name: 'modo', value: m, checked: N.modo() === m, onchange: () => { N.mudarModo(m); if (m !== 'aparelho') { if (!N.ligada()) return nuvem(); nuvemLogo(0) } rede() } }), el('span', {}, el('b', {}, t), el('small', {}, d)))
   const id = el('input', { type: 'text', id: 'nuvemId', placeholder: 'Termina em .apps.googleusercontent.com', value: N.cliente(), autocomplete: 'off' }), ir = () => { try { N.entrar(id.value) } catch (e) { recado(e.message, 6000) } }, ult = N.cfg.ultima && new Date(N.cfg.ultima).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
   janela('Onde fica a estante', el('div', { class: 'modos' }, op1('aparelho', 'Só neste aparelho', 'Funciona sem internet e sem conta.'), op1('ambos', 'Aparelho e nuvem', 'Lê offline e continua de onde parou em qualquer lugar.'), op1('nuvem', 'Nuvem, economizando espaço', 'Baixa cada revista quando você abre.')),
-    N.ligada() ? [el('p', {}, 'Ligada ao seu Google Drive.' + (ult ? ' Última sincronização: ' + ult + '.' : '')), el('div', { class: 'pe' }, N.pronta() ? el('button', { class: 'cheio', onclick: () => { fechar(); N.sincronizar(elo) } }, 'Sincronizar agora') : el('button', { class: 'cheio', onclick: ir }, 'Entrar de novo'), el('button', { class: 'linha', onclick: abrirPasta }, 'Abrir minha pasta no Drive'), el('button', { class: 'linha', onclick: () => { N.sair(); nuvem(); rede() } }, 'Desligar')), el('h3', {}, 'Cadeado'), el('p', { class: 'fraco' }, CD.ativo() ? 'Ligado. A senha é pedida para abrir a pasta do Drive e para tirar revistas da estante.' : 'Peça uma senha para abrir a pasta do Drive e para tirar revistas da estante.'), el('div', { class: 'pe' }, CD.controles(nuvem))]
+    N.ligada() ? [el('p', {}, 'Ligada ao seu Google Drive.' + (ult ? ' Última sincronização: ' + ult + '.' : '')), el('div', { class: 'pe' }, N.pronta() ? el('button', { class: 'cheio', onclick: () => { fechar(); N.sincronizar(elo) } }, 'Sincronizar agora') : el('button', { class: 'cheio', onclick: ir }, 'Entrar de novo'), el('button', { class: 'linha', onclick: abrirPasta }, 'Abrir minha pasta no Drive'), el('button', { class: 'linha', onclick: () => meuDrive() }, 'Buscar no meu Drive'), el('button', { class: 'linha', onclick: () => { N.sair(); nuvem(); rede() } }, 'Desligar')), el('h3', {}, 'Cadeado'), el('p', { class: 'fraco' }, CD.ativo() ? 'Ligado. A senha é pedida para abrir a pasta do Drive e para tirar revistas da estante.' : 'Peça uma senha para abrir a pasta do Drive e para tirar revistas da estante.'), el('div', { class: 'pe' }, CD.controles(nuvem))]
       : [el('p', {}, 'As revistas vão para uma pasta “VozHQ” no seu Google Drive, que oferece 15 GB grátis. Só você acessa, e o app não enxerga seus outros arquivos.'), N.cliente() ? el('div', { class: 'pe' }, el('button', { class: 'cheio', onclick: ir }, 'Entrar com o Google')) : [el('label', { htmlFor: 'nuvemId' }, 'Código do Google (uma vez só)'), id, el('div', { class: 'pe', style: 'margin-top:12px' }, el('button', { class: 'cheio', onclick: ir }, 'Entrar com o Google'), el('button', { class: 'linha', onclick: () => ajuda('nuvemcodigo') }, 'Como consigo o código'))]].flat())
 }
 $('adicionar').onclick = adicionar; $('enviarArquivos').onclick = () => $('escolherArquivos').click(); $('enviarPasta').onclick = () => window.VozNativa?.pasta ? window.VozNativa.pasta() : $('escolherPasta').click(); $('enviarPasta').hidden = !window.VozNativa && !('webkitdirectory' in document.createElement('input'))
@@ -285,7 +296,7 @@ function dicionario() {
   const lista = el('div'), des = () => lista.replaceChildren(...ps.map(([a, b]) => el('div', { class: 'dic', style: 'grid-template-columns:1fr 1fr 48px 48px' }, el('b', {}, a), el('span', {}, b), el('button', { class: 'ic', 'aria-label': 'Ouvir ' + a, onclick: () => ouvir(b) }, icone('play')), el('button', { class: 'ic', 'aria-label': 'Apagar ' + a, onclick: () => { ps = ps.filter(p => p[0] !== a); grava(); des() } }, icone('x'))))); des()
   janela('Pronúncia', el('p', {}, 'Ensine como se fala um nome. Exemplo: Blake se fala “Bleique”.'), el('div', { class: 'dic', style: 'border:0' }, esc, fal, el('button', { class: 'linha', onclick: () => ouvir(fal.value.trim() || esc.value.trim()) }, 'Ouvir'), el('button', { class: 'cheio', onclick: () => { const a = esc.value.trim(), b = fal.value.trim(); if (!a || !b) return recado('Preencha os dois campos'); ps = [[a, b], ...ps.filter(p => p[0].toLowerCase() !== a.toLowerCase())]; grava(); des(); esc.value = fal.value = '' } }, 'Ensinar')), lista, ps.length ? null : el('p', { class: 'fraco' }, 'Os nomes de heróis, vilões e lugares mais comuns já vêm ensinados.'))
 }
-const ACOES = { repetidas: () => varrerRepetidas(), atualizar: () => novidades(), nuvem: () => nuvem(), adicionar, ajustes: () => ajustes(), dicionario: () => dicionario(), novidades: () => novidades(), ajuda: () => ajuda(), historico: () => { fechar(); if (L.atual()) L.sairLeitor(); ver = 'lendo'; desenhar() }, bitoca: () => { fechar(); B.abrirPainel() } }
+const ACOES = { repetidas: () => varrerRepetidas(), atualizar: () => novidades(), nuvem: () => nuvem(), meudrive: () => meuDrive(), adicionar, ajustes: () => ajustes(), dicionario: () => dicionario(), novidades: () => novidades(), ajuda: () => ajuda(), historico: () => { fechar(); if (L.atual()) L.sairLeitor(); ver = 'lendo'; desenhar() }, bitoca: () => { fechar(); B.abrirPainel() } }
 function ajuda(abrir) {
   const lista = el('div'), b = el('input', { type: 'search', id: 'guiaBusca', placeholder: 'Buscar no guia', 'aria-label': 'Buscar no guia', oninput: () => des() })
   const item = (g, aberto) => el('details', { open: aberto }, el('summary', {}, g.t, g.desde === VERSAO ? el('span', { class: 'novo' }, 'Novo') : null), g.p ? el('p', {}, g.p) : null, g.passos ? el(g.id === 'bitoca' ? 'ul' : 'ol', {}, g.passos.map(p => el('li', {}, p))) : null, g.acao ? el('button', { class: 'linha', style: 'margin-bottom:16px', onclick: () => ACOES[g.acao]() }, 'Me leva lá') : null)
@@ -330,13 +341,14 @@ window.receberArquivos = lista => { fechar(); importar(lista.map(x => ({ nome: x
 window.voltarNativo = () => { if ($('janela').open) { fechar(); return true } if (!$('bitoca').hidden) { B.fecharPainel(); return true } if (L.atual()) { history.back(); return true } return false }
 window.launchQueue?.setConsumer?.(async p => { if (p.files?.length) importar(await Promise.all(p.files.map(async h => ({ nome: h.name, f: await h.getFile() })))) })
 window.VozHQ = { N, B, L, A, op, importar }
-const voltou = N.receber(), saindo = !voltou && N.renovar()
+const doDrive = MD.receber(), voltou = !doDrive && N.receber(), saindo = !doDrive && !voltou && N.renovar()
 await carregar(); rede()
 await B.iniciar({ obras: () => obras, capa: capaDe, abrir: (o, p, j) => abrirObra(o, p === undefined || !p, p, j), buscar: t => { if (L.atual()) L.sairLeitor(); $('busca').value = t; desenhar() }, estudarColecao, estante: k => { if (L.atual()) L.sairLeitor(); verEstante(k) }, ...ACOES })
 setTimeout(() => B.estudar(), 4000); if (nativoPc) lerPastaPc().then(() => nuvemLogo(500)); else nuvemLogo(500)
 P.boasVindas(janela, fechar, { vazia: !obras.some(o => !o.demo), adicionar, instalar: () => { if (!convite) return false; convite.prompt(); return true } })
 setTimeout(async () => { await datar(); separar() }, 6000); setInterval(() => { N.retomar(elo); rede() }, 15000)
 addEventListener('visibilitychange', () => nuvemLogo(document.hidden ? 0 : 1500)); addEventListener('online', () => nuvemLogo())
+if (doDrive) setTimeout(() => meuDrive(true), 300)
 if (voltou === 'nova') recado('Nuvem ligada. Sua estante está sendo enviada.', 6000)
 if (navigator.serviceWorker && !nativoPc && !window.crossOriginIsolated && !sessionStorage.getItem('vozhq.recarga')) navigator.serviceWorker.addEventListener('controllerchange', () => { if (L.atual() || importando) return; sessionStorage.setItem('vozhq.recarga', '1'); location.reload() })
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol) && !nativoPc && !window.VozNativa) navigator.serviceWorker.register('./sw.js?v=' + VERSAO).catch(e => console.warn('offline', e))
