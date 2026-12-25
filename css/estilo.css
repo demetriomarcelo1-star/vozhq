@@ -25,7 +25,7 @@ h1{font-family:Barlow,sans-serif;font-weight:700}
 .cheio{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 20px;background:var(--amar);color:#101214;font-weight:700;border-radius:10px;transition:background .15s}
 .cheio:hover{background:#ffdc70}.cheio svg{width:17px;height:17px}
 .linha{min-height:44px;padding:0 16px;background:var(--leve);border:1px solid #3a4046;border-radius:10px;font-weight:600;white-space:nowrap}
-.linha:hover{background:#32373d}.linha.verde{color:var(--amar);background:#ffc91f14;border-color:#ffc91f66}
+a.linha{display:inline-flex;align-items:center;color:inherit;text-decoration:none}a.linha[hidden]{display:none}.linha:hover{background:#32373d}.linha.verde{color:var(--amar);background:#ffc91f14;border-color:#ffc91f66}
 .banca{padding-block:34px 70px}
 .cabeca{display:flex;align-items:center;gap:14px;margin-bottom:18px}.cabeca h1{font-size:clamp(32px,4.400vw,46px);letter-spacing:-.025em}
 .menu{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding-bottom:12px;border-bottom:1px solid var(--fio)}

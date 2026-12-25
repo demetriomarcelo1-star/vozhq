@@ -21,7 +21,7 @@ export function entrar(clientId, calado) {
   const estado = [...crypto.getRandomValues(new Uint8Array(12))].map(x => x.toString(16).padStart(2, '0')).join(''); sessionStorage.setItem('vozhq.estado', estado); gravar({ tentou: Date.now() })
   location.assign('https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({ client_id: cliente(), redirect_uri: volta(), response_type: 'token', scope: ESCOPO, state: estado, include_granted_scopes: 'false', ...(calado ? { prompt: 'none', ...(cfg.conta ? { login_hint: cfg.conta } : {}) } : {}) }))
 }
-export function sair() { const t = cfg.token; gravar({ ligada: false, token: '', ate: 0, conta: '', pendente: false }); if (t) fetch('https://oauth2.googleapis.com/revoke?token=' + encodeURIComponent(t), { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }).catch(() => {}) }
+export function sair() { const t = cfg.token; gravar({ ligada: false, token: '', ate: 0, conta: '', pasta: '', pendente: false }); if (t) fetch('https://oauth2.googleapis.com/revoke?token=' + encodeURIComponent(t), { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }).catch(() => {}) }
 /** Lê a resposta do Google que volta no endereço da página. */
 export function receber() {
   if (!/[#&](access_token|error)=/.test(location.hash)) return false
@@ -50,7 +50,9 @@ async function pedir(url, o = {}) {
 }
 const js = async (u, o) => (await pedir(u, o)).json()
 let pastaId
-async function pasta() { if (pastaId) return pastaId; const q = "appProperties has { key='vozhq' and value='pasta' } and trashed=false", l = await js(API + '?' + new URLSearchParams({ q, fields: 'files(id)', orderBy: 'createdTime' })); return pastaId = l.files[0]?.id || (await js(API + '?fields=id', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'VozHQ', mimeType: 'application/vnd.google-apps.folder', appProperties: { vozhq: 'pasta' } }) })).id }
+/** Endereço da pasta VozHQ no Google Drive, já na conta certa. Antes da primeira sincronização, procura pelo nome. */
+export const enderecoPasta = () => 'https://drive.google.com/drive/' + (cfg.pasta ? 'folders/' + encodeURIComponent(cfg.pasta) + '?' : 'search?q=VozHQ&') + (cfg.conta ? 'authuser=' + encodeURIComponent(cfg.conta) : '')
+async function pasta() { if (pastaId) return pastaId; const q = "appProperties has { key='vozhq' and value='pasta' } and trashed=false", l = await js(API + '?' + new URLSearchParams({ q, fields: 'files(id)', orderBy: 'createdTime' })); pastaId = l.files[0]?.id || (await js(API + '?fields=id', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'VozHQ', mimeType: 'application/vnd.google-apps.folder', appProperties: { vozhq: 'pasta' } }) })).id; gravar({ pasta: pastaId }); return pastaId }
 async function lista() { const p = await pasta(), out = []; let t = ''; do { const r = await js(API + '?' + new URLSearchParams({ q: `'${p}' in parents and trashed=false`, fields: 'nextPageToken,files(id,name,size,appProperties)', pageSize: '1000', orderBy: 'createdTime', ...(t ? { pageToken: t } : {}) })); out.push(...r.files); t = r.nextPageToken } while (t); return out }
 async function enviar(blob, nome, props, id, andamento) { // envio em partes: aguenta revistas grandes e quedas curtas
   const corpo = id ? {} : { name: nome, parents: [await pasta()], appProperties: props }, r = await pedir((id ? UP + '/' + id : UP) + '?uploadType=resumable&fields=id', { method: id ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json', 'X-Upload-Content-Type': blob.type || 'application/octet-stream' }, body: JSON.stringify(corpo) }), url = r.headers.get('Location'), P = 8 << 20
