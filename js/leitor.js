@@ -8,7 +8,7 @@ import * as A from './audio.js'
 import * as IA from './ia.js'
 import { abrir as abrirArquivo, prosa, paragrafosPdf } from './arquivos.js'
 
-const VERSAO_ROTEIRO = 7
+const VERSAO_ROTEIRO = 8
 let obra = null, doc = null, falas = [], quadros = [], n = 1, i = 0, tocando = false, vez = 0, aoSair = () => {}
 export const atual = () => obra
 const arte = $('arte'), folha = $('folha'), palco = $('palco'), leitor = $('leitor')
@@ -80,7 +80,7 @@ async function criarRoteiro(o, d, p, aviso, lona) {
         return { texto, conf: b.conf, caixa: b.forma.caixa && b.forma.tipo !== 'solto' ? b.forma.caixa : b.caixa, texto0: b.caixa, linhas: lc, quadro: b.quadro, noQuadro: r.quadros.length > 1 && b.forma.sat !== undefined && b.dentro, tipo: soTitulo ? 'titulo' : b.forma.tipo, sat: b.forma.sat, claro: b.forma.claro, rabicho: b.forma.rabicho, visual: b.visual, foco: b.foco, rosto: b.rosto, lado: b.lado, tracinhos: b.tracinhos, tamanho: tam }
       }).filter(f => !T.ehLixo(f.texto, f.conf) && !(f.tamanho > 2.2 && f.tipo === 'solto' && f.texto.length < 14)) // onomatopeias desenhadas
       if (falas.reduce((s, f) => s + f.texto.length, 0) < 500 && !falas.some(f => ['balao', 'nuvem', 'grito', 'legenda'].includes(f.tipo) && f.texto.split(' ').length > 3)) falas = falas.filter(f => f.conf > .9 && (f.texto.match(/[\p{L}]{3,}/gu) || []).length > 1 && (f.texto.match(/\p{L}+/gu) || []).every(w => T.conhecida(w))) // capas: só título legível
-      T.juntarPartidas(falas); D.atribuir(falas, o.memoria, extras, o.titulo + ' ' + (o.serie || '')); for (const f of falas) { delete f.rosto; delete f.fora; delete f.tracinhos }
+      T.juntarPartidas(falas); D.atribuir(falas, o.memoria, extras, o.titulo + ' ' + (o.serie || ''), p); for (const f of falas) { if (f.rosto?.e && f.rosto.vazio < .5) f.traco = f.rosto.e; delete f.rosto; delete f.visto; delete f.fora; delete f.tracinhos }
       for (const [de, para] of o.memoria.fusoes || []) if (o.elenco[de]) await trocarNome(de, para, o); o.memoria.fusoes = []; feito = 'ocr'; T.registrarNomes(falas.map(f => f.quem).filter(q => !/^(Voz \d+|Narrador)$/.test(q)))
       for (const f of falas) f.texto = T.nomear(f.texto)
       if (falas.length > 4 && falas.filter(f => f.tipo === 'solto').length > falas.length * .8 && falas.reduce((s, f) => s + f.texto.length, 0) > 900) for (const f of falas) if (f.certeza < .8) { f.quem = 'Narrador'; f.certeza = .7 } // página de prosa digitalizada
@@ -274,7 +274,7 @@ async function dizer(f, eu) {
   const g = falas[i + 1]; await dormir(pr.receita.pausa * (g && g.quem !== f.quem ? 1 : .8) * (g && String(g.quadro) !== String(f.quadro) ? 1.35 : 1))
 }
 function dizerSistema(f, pr, nome) {
-  return new Promise((ok, no) => { const u = new SpeechSynthesisUtterance(T.paraFala(f.texto)), v = speechSynthesis.getVoices().find(v => v.name === nome); if (!v) return no(Error('Voz do sistema indisponível')); u.voice = v; u.lang = v.lang; u.rate = pr.receita.ritmo; u.pitch = Math.min(1.5, pr.receita.tom); u.volume = Math.min(1, pr.receita.volume * .85); const tot = f.texto.split(/\s+/).length; let k = 0; u.onboundary = e => { if (e.name === 'word') palavra(f, Math.min(tot - 1, k++)) }; u.onend = ok; u.onerror = e => /interrupted|canceled/.test(e.error) ? ok() : no(Error(e.error)); speechSynthesis.speak(u) })
+  return new Promise((ok, no) => { const u = new SpeechSynthesisUtterance(T.paraFala(f.texto)), v = speechSynthesis.getVoices().find(v => v.name === nome); if (!v) return no(Error('Voz do sistema indisponível')); u.voice = v; u.lang = v.lang; u.rate = pr.receita.ritmo; u.pitch = Math.min(1.5, pr.receita.tom); u.volume = Math.min(1, pr.receita.volume * .85 * (op.volume ?? 1)); const tot = f.texto.split(/\s+/).length; let k = 0; u.onboundary = e => { if (e.name === 'word') palavra(f, Math.min(tot - 1, k++)) }; u.onend = ok; u.onerror = e => /interrupted|canceled/.test(e.error) ? ok() : no(Error(e.error)); speechSynthesis.speak(u) })
 }
 export const vozesSistema = () => (window.speechSynthesis?.getVoices?.() || []).filter(v => /^pt[-_]BR/i.test(v.lang))
 let wl; async function trava() { try { wl = await navigator.wakeLock?.request('screen') } catch {} }
@@ -339,8 +339,8 @@ export function editar(j, nova = false) {
     ensinarJeito(quem, { de: f.emocaoFixa ? null : f.emocao, para: emo, ritmo: ritmoF, canto: cantoF, forca, sempre: sempre.checked })
     if (de !== quem) {
       T.registrarNomes([quem]); if (obra.elenco[de]?.foto && !obra.elenco[quem]?.foto && anon) { garantirPapel(obra, x); obra.elenco[quem].foto = obra.elenco[de].foto } else garantirPapel(obra, x)
-      if (todas.checked) await trocarNome(de, quem); else if (f.visual) { obra.memoria.rostos = (obra.memoria.rostos || []).filter(r => !(r.nome === de && r.n < 3)); D.aprender(obra.memoria, quem, f.visual) }
-    } else if (f.visual && quem !== 'Narrador') D.aprender(obra.memoria, quem, f.visual)
+      if (todas.checked) { await trocarNome(de, quem); if (f.visual && quem !== 'Narrador') D.aprender(obra.memoria, quem, f.visual, f.traco, true) } else if (f.visual) { obra.memoria.rostos = (obra.memoria.rostos || []).filter(r => !(r.nome === de && r.n < 3)); D.aprender(obra.memoria, quem, f.visual, f.traco, true) }
+    } else if (f.visual && quem !== 'Narrador') D.aprender(obra.memoria, quem, f.visual, f.traco, true)
     await salvarRoteiro(); await salvarObra(obra); fechar(); desenharRoteiro(); mostrar(j); recado(de !== quem ? 'Anotado: ' + quem : 'Fala salva'); if (eraTocando) rodar()
   }
 }
@@ -392,6 +392,15 @@ $('bRoteiro').onclick = () => abrirRoteiro($('roteiro').hidden); $('fecharRoteir
 $('refazer').onclick = async () => { parar(); const p = n; await banco.apagar('roteiros', obra.id + ':' + p); irPagina(p) }
 function mostrarModo() { $('modo').querySelector('use').setAttribute('href', op.modo === 'quadro' ? '#i-quadro' : '#i-pagina'); $('velocidade').textContent = pct(op.ritmo) + '×' }
 $('modo').onclick = () => { op.modo = op.modo === 'quadro' ? 'pagina' : 'quadro'; guardarOp(); mostrarModo(); livre = false; recado(op.modo === 'quadro' ? 'Câmera quadro a quadro' : 'Página na tela'); falas[i] ? seguir(falas[i]) : enquadrarPagina() }
+/** Volume do app: botão, controle deslizante, tecla S (sem som) e setas para cima e para baixo. */
+export function porVolume(v, fala) {
+  v = Math.round(Math.min(1.5, Math.max(0, v)) * 100) / 100; if (v) op.volumeAntes = v; op.volume = v; guardarOp(); A.volume(v)
+  $('nivel').value = Math.round(v * 100); $('numVolume').textContent = v ? Math.round(v * 100) + '%' : 'Mudo'; $('mudo').setAttribute('aria-pressed', String(!v)); $('mudo').setAttribute('aria-label', v ? 'Tirar o som' : 'Voltar o som')
+  for (const b of ['bVolume', 'mudo']) $(b).querySelector('use').setAttribute('href', v ? '#i-som' : '#i-mudo'); if (fala) recado(v ? 'Volume em ' + Math.round(v * 100) + '%' : 'Sem som')
+}
+const abrirVolume = s => { $('volume').hidden = !s; $('bVolume').setAttribute('aria-expanded', String(s)); if (s) $('nivel').focus({ preventScroll: true }) }
+$('bVolume').onclick = () => abrirVolume($('volume').hidden); $('nivel').oninput = e => porVolume(e.target.value / 100); $('mudo').onclick = () => porVolume(op.volume ? 0 : op.volumeAntes || 1)
+addEventListener('pointerdown', e => { if (!$('volume').hidden && !e.target.closest('#volume,#bVolume')) abrirVolume(false) }); porVolume(op.volume ?? 1)
 const RIT = [.85, .92, 1, 1.1, 1.22]; $('velocidade').onclick = () => { op.ritmo = RIT[(RIT.findIndex(r => Math.abs(r - op.ritmo) < .03) + 1) % RIT.length]; guardarOp(); mostrarModo(); recado({ .85: 'Bem calmo', .92: 'Calmo', 1: 'Ritmo de conversa', 1.1: 'Ágil', 1.22: 'Rápido' }[op.ritmo]); if (falas.length) adiantar(i + 1, 2) }
 mostrarModo()
 $('bTela').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.().catch(() => recado('Tela cheia não disponível aqui')); if (!document.documentElement.requestFullscreen) $('bTela').hidden = true
@@ -419,7 +428,8 @@ palco.addEventListener('dblclick', () => { livre = false; falas[i] ? seguir(fala
 document.addEventListener('pointermove', () => obra && acordar(), { passive: true })
 addEventListener('keydown', e => {
   if (!obra || $('janela').open || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) && e.target.type !== 'range') return
-  const a = { ' ': alternar, ArrowRight: () => pular(1), ArrowLeft: () => pular(-1), PageDown: () => irPagina(n + 1, 0, tocando), PageUp: () => irPagina(n - 1, 0, tocando), e: () => editar(i), r: () => $('bRoteiro').click(), m: () => $('modo').click(), f: () => $('bTela').click(), Escape: () => $('roteiro').hidden ? $('voltar').click() : abrirRoteiro(false) }[e.key.length === 1 ? e.key.toLowerCase() : e.key]
+  if (e.target.id === 'nivel') { if (e.key === 'Escape') { abrirVolume(false); $('bVolume').focus() } if (e.key !== ' ') return }
+  const a = { ' ': alternar, ArrowRight: () => pular(1), ArrowLeft: () => pular(-1), PageDown: () => irPagina(n + 1, 0, tocando), PageUp: () => irPagina(n - 1, 0, tocando), e: () => editar(i), r: () => $('bRoteiro').click(), m: () => $('modo').click(), s: () => porVolume(op.volume ? 0 : op.volumeAntes || 1, true), ArrowUp: () => porVolume((op.volume ?? 1) + .1, true), ArrowDown: () => porVolume((op.volume ?? 1) - .1, true), f: () => $('bTela').click(), Escape: () => $('roteiro').hidden ? $('voltar').click() : abrirRoteiro(false) }[e.key.length === 1 ? e.key.toLowerCase() : e.key]
   if (a) { e.preventDefault(); a() }
 })
 A.aoMudar(s => { $('tocar').style.setProperty('--p', s.vozPronta ? '0%' : Math.round(s.progresso * 100) + '%'); if (obra && s.vozPronta && /^Preparando o est/.test($('situacao').textContent)) situar(falas.length + ' falas'); if (obra && !s.vozPronta && s.progresso < 1) situar('Preparando o estúdio de voz ' + Math.round(s.progresso * 100) + '%') })

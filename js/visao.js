@@ -338,18 +338,24 @@ export function formaDoBalao(g, img, esc) {
   for (let y = t; y <= b; y++) for (let x = l; x <= r; x++) if (D[y * W + x] > raio)
     for (let j = Math.max(0, y - raio); j <= Math.min(H - 1, y + raio); j++) corpo.fill(1, j * W + Math.max(0, x - raio), j * W + Math.min(W, x + raio + 1))
   const vis = new Uint8Array(W * H), cx = ((x0 + x1) / 2) - X0, cy = ((y0 + y1) / 2) - Y0
-  let melhor = null, residuos = 0
+  const candidatos = []; let melhor = null, residuos = 0
   for (let i = 0; i < W * H; i++) {
     if (!masc[i] || corpo[i] || vis[i]) continue
-    const q = [i]; vis[i] = 1; let n = 0, ponta = null, longe = -1, perto0 = 1e9
+    const q = [i], todos = []; vis[i] = 1; let n = 0, ponta = null, longe = -1, perto0 = 1e9, bx = 0, by = 0, bn = 0
     while (q.length) {
-      const k = q.pop(), x = k % W, y = (k / W) | 0; n++
+      const k = q.pop(); todos.push(k); if (corpo[k - 1] || corpo[k + 1] || corpo[k - W] || corpo[k + W]) { bx += k % W; by += k / W | 0; bn++ }
+      const x = k % W, y = (k / W) | 0; n++
       const dx = Math.max(x0 - X0 - x, 0, x - (x1 - X0)), dy = Math.max(y0 - Y0 - y, 0, y - (y1 - Y0)), d = Math.hypot(dx, dy)
       if (d > longe) { longe = d; ponta = [x, y] } if (d < perto0) perto0 = d
       for (const v of [x ? k - 1 : -1, x < W - 1 ? k + 1 : -1, k - W, k + W]) if (v >= 0 && v < W * H && masc[v] && !corpo[v] && !vis[v]) { vis[v] = 1; q.push(v) }
     }
     if (n < 8) continue
     residuos++
+    if (bn) { // bico: da raiz (onde sai do corpo) até o ponto mais distante dela
+      bx /= bn; by /= bn; let c = -1, tx = 0, ty = 0; for (const k of todos) { const d = Math.hypot(k % W - bx, (k / W | 0) - by); if (d > c) { c = d; tx = k % W; ty = k / W | 0 } }
+      let fim = 0; for (const k of todos) if (Math.hypot(k % W - tx, (k / W | 0) - ty) < c * .3) fim++
+      if (c > g.h * esc * .45) candidatos.push({ p: [(tx + X0) / w, (ty + Y0) / h], r: [(bx + X0) / w, (by + Y0) / h], c: c / (g.h * esc), fino: c / Math.max(1, n / c), agudo: 1 - Math.min(1, fim / Math.max(1, n * .3)) })
+    }
     const nota = (longe - perto0) + longe * .5
     if (longe - perto0 > g.h * esc * .45 && (!melhor || nota > melhor.nota)) melhor = { nota, ponta }
   }
@@ -359,10 +365,11 @@ export function formaDoBalao(g, img, esc) {
   let fora = 0, dentroP = 0, cantos = 0
   for (let k = 0; k < N; k++) { const d2 = perfil[(k + 2) % N] + perfil[(k + N - 2) % N] - 2 * perfil[k]; if (d2 < -.045) fora++; else if (d2 > .045) dentroP++; cantos++ }
   const forma = { sat, claro, ret, pontas: fora, dobras: dentroP, residuos, caixa: [(l + X0) / w, (t + Y0) / h, (r + 1 + X0) / w, (b + 1 + Y0) / h] }
-  forma.tipo = ret > .9 && !melhor || ret > .93 || ret > .88 && sat > 24 ? 'legenda' : residuos >= 8 && fora + dentroP > 60 ? 'grito' : residuos >= 11 ? 'nuvem' : 'balao'
+  forma.tipo = ret > .9 && !melhor || ret > .93 || ret > .88 && sat > 24 ? 'legenda' : residuos >= 8 && fora + dentroP > 60 ? 'grito' : residuos >= 11 && ret > .6 ? 'nuvem' : 'balao'
   if (melhor && forma.tipo !== 'legenda') {
     const px = melhor.ponta[0], py = melhor.ponta[1], n = Math.hypot(px - cx, py - cy) || 1
     forma.rabicho = [(px + X0) / w, (py + Y0) / h]; forma.dir = [(px - cx) / n, (py - cy) / n]
+    forma.candidatos = candidatos
   }
   return forma
 }
@@ -435,6 +442,26 @@ export function ordenar(itens, caixa, manga = false) {
   return [...itens].sort((a, b) => { const p = caixa(a), q = caixa(b); return (p[1] - q[1]) * 1.3 + (manga ? -1 : 1) * (p[0] - q[0]) * .55 })
 }
 
+/**
+ * Qual dos bicos é mesmo o rabicho: comprido, fino e livre. O que encosta em outro balão ou morre na moldura
+ * é só o canto onde os dois se tocam, e segui-lo trocaria as falas de dono.
+ */
+export function escolherRabicho(b, vizinhos, img) {
+  const f = b.forma, W = img.width, H = img.height, u = b.altura * H; if (!f.candidatos?.length || f.bolhas) return
+  const fora = (c, x, y) => Math.hypot(Math.max(0, c[0] * W - x, x - c[2] * W), Math.max(0, c[1] * H - y, y - c[3] * H)) / u, q = b.quadro
+  let melhor = null
+  for (const z of f.candidatos) {
+    const x = z.p[0] * W, y = z.p[1] * H, dx = x - z.r[0] * W, dy = y - z.r[1] * H, n = Math.hypot(dx, dy) || 1, T = b.caixa
+    let nota = Math.min(z.c, 6) * (.5 + Math.min(1.5, z.fino / 2)) * (.5 + z.agudo)
+    for (const v of vizinhos) if (fora(v, x + dx / n * u * .5, y + dy / n * u * .5) < .15) { nota *= .12; break }
+    if (Array.isArray(q) && Math.min(x - q[0] * W, q[2] * W - x, y - q[1] * H, q[3] * H - y) < u * .35) nota *= .3
+    nota *= .6 + Math.min(1, fora(T, x, y) / 2.5)
+    if (!melhor || nota > melhor.nota) melhor = { nota, z, x, y, dx: dx / n, dy: dy / n }
+  }
+  const cx = (b.caixa[0] + b.caixa[2]) / 2 * W, cy = (b.caixa[1] + b.caixa[3]) / 2 * H, m = Math.hypot(melhor.x - cx, melhor.y - cy) || 1
+  let dx = melhor.dx * .75 + (melhor.x - cx) / m * .25, dy = melhor.dy * .75 + (melhor.y - cy) / m * .25; const n = Math.hypot(dx, dy) || 1
+  f.rabicho = [melhor.x / W, melhor.y / H]; f.dir = [dx / n, dy / n]; f.bico = Math.round(melhor.nota * 100) / 100
+}
 /** Assinatura visual (cores do figurino) da região para onde o rabicho aponta. */
 export function assinatura(img, forma, caixaTexto, quadro, evitar, alvo) {
   const { data, width: w, height: h } = img, prop = h / w
@@ -467,20 +494,20 @@ function recorte(img, x0, y0, x1, y1, out, o) {
       const p = j * n + i; out[o + p] = (r / q / 255 - M3[0]) / D3[0]; out[o + 50176 + p] = (g / q / 255 - M3[1]) / D3[1]; out[o + 100352 + p] = (z / q / 255 - M3[2]) / D3[2] } }
 }
 /** Pensamento: bolinhas brancas de contorno escuro, cada vez menores, saindo do balão. */
-function bolhas(p, cx, h, areas) {
+export function bolhas(p, cx, h, areas) {
   const { data, width: W, height: H } = p, m = h * 4.5, x0 = Math.max(0, cx[0] * W - m) | 0, y0 = Math.max(0, cx[1] * H - m) | 0, x1 = Math.min(W, cx[2] * W + m) | 0, y1 = Math.min(H, cx[3] * H + m) | 0, w = x1 - x0, vis = new Uint8Array(w * (y1 - y0)), out = []
   const claro = (x, y) => { const k = (y * W + x) * 4; return Math.min(data[k], data[k + 1], data[k + 2]) > 205 }, escuro = (x, y) => { if (x < 0 || y < 0 || x >= W || y >= H) return false; const k = (y * W + x) * 4; return data[k] + data[k + 1] + data[k + 2] < 400 }
   for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
     if (vis[(y - y0) * w + x - x0] || !claro(x, y)) continue
     const f = [[x, y]]; vis[(y - y0) * w + x - x0] = 1; let l = x, r = x, t = y, b = y
     for (let i = 0; i < f.length; i++) { const [a, c] = f[i]; if (a < l) l = a; if (a > r) r = a; if (c < t) t = c; if (c > b) b = c; for (const [d, e] of [[a + 1, c], [a - 1, c], [a, c + 1], [a, c - 1]]) if (d >= x0 && d < x1 && e >= y0 && e < y1 && !vis[(e - y0) * w + d - x0] && claro(d, e)) { vis[(e - y0) * w + d - x0] = 1; f.push([d, e]) } }
-    const bw = r - l + 1, bh = b - t + 1, ch = f.length / (bw * bh); if (Math.max(bw, bh) < h * .45 || Math.max(bw, bh) > h * 2.9 || bw / bh < .7 || bw / bh > 2.4 || ch < .64 || ch > .93) continue
+    const bw = r - l + 1, bh = b - t + 1, ch = f.length / (bw * bh); if (Math.max(bw, bh) < h * .28 || Math.max(bw, bh) > h * 2.9 || bw / bh < .7 || bw / bh > 2.4 || ch < .64 || ch > .93) continue
     const mx = (l + r) / 2, my = (t + b) / 2; if (areas.some(q => mx > q[0] * W && mx < q[2] * W && my > q[1] * H && my < q[3] * H)) continue
     let e = 0; for (let k = 0; k < 24; k++) { const an = k * Math.PI / 12; for (let z = .85; z < 1.5; z += .08) if (escuro(Math.round(mx + Math.cos(an) * (bw / 2 + 1) * z), Math.round(my + Math.sin(an) * (bh / 2 + 1) * z))) { e++; break } }
-    if (e > 20) out.push({ x: mx, y: my, a: f.length })
+    if (e > 20) out.push({ x: mx, y: my, a: f.length, l: Math.max(bw, bh) })
   }
   out.sort((a, b) => b.a - a.a); let melhor = null
-  for (const a of out) for (const b of out) if (a !== b && a.a > b.a * 1.4 && a.a < b.a * 12 && Math.hypot(a.x - b.x, a.y - b.y) < h * 3.4) { const d = z => Math.max(0, cx[0] * W - z.x, z.x - cx[2] * W) + Math.max(0, cx[1] * H - z.y, z.y - cx[3] * H); if (d(a) <= d(b) + h * .8 && d(a) < h * 2.6 && (!melhor || a.a > melhor[0].a)) melhor = [a, b] }
+  for (const a of out) for (const b of out) if (a !== b && a.l > h * .6 && a.a > b.a * 1.4 && a.a < b.a * 16 && Math.hypot(a.x - b.x, a.y - b.y) < h * (b.l < h * .45 ? 1.6 : 3.4)) { const d = z => Math.max(0, cx[0] * W - z.x, z.x - cx[2] * W) + Math.max(0, cx[1] * H - z.y, z.y - cx[3] * H); const dono = areas.every(q => d(a) <= Math.max(0, q[0] * W - a.x, a.x - q[2] * W) + Math.max(0, q[1] * H - a.y, a.y - q[3] * H) + 1); if (dono && d(a) <= d(b) + h * .8 && d(a) < h * 2.6 && (!melhor || a.a > melhor[0].a)) melhor = [a, b] }
   return melhor
 }
 /**
@@ -508,7 +535,7 @@ export function pontilhado(img, b, q, textos) {
  * Procura quem fala no rumo do rabicho: três distâncias, dois enquadramentos, medidos pelo tamanho da letra
  * (que acompanha o dos rostos). Fica o recorte em que mais claramente há alguém. Os textos são cobertos.
  */
-async function olhar(img, b, q, motor, textos) {
+export async function olhar(img, b, q, motor, textos) {
   const W = img.width, H = img.height, u = Math.max(6, b.altura * H), Q = [q[0] * W, q[1] * H, q[2] * W, q[3] * H], ql = Math.min(Q[2] - Q[0], Q[3] - Q[1]), t = new Float32Array(6 * 150528), cs = []
   const cinza = M3.map((m, i) => (.5 - m) / D3[i])
   for (const d of [3.5, 7.5, 12]) for (const k of [10, 17]) {
@@ -612,6 +639,7 @@ export async function lerPagina(img, motor, { manga = false, aviso = () => {} } 
     const aqui = so ? [so] : ordenar(baloes.filter(b => b.quadro === j), b => b.forma.caixa || b.caixa, manga)
     aqui.forEach(b => { const a = assinatura(p, b.forma, b.caixa, c, areas); saida.push({ ...b, quadro: c, visual: a?.v || null, foco: a?.foco || null }) })
   }
+  for (const b of saida) if (b.forma.rabicho) escolherRabicho(b, baloes.filter(z => z !== b).map(z => z.forma.caixa || z.caixa), p)
   if (motor.reconhecerRosto) { aviso('Reconhecendo personagens'); const textos = baloes.map(b => b.caixa); for (const b of saida) if (b.forma.rabicho && !['legenda', 'solto', 'titulo'].includes(b.forma.tipo)) try { b.rosto = await olhar(img, b, b.quadro, motor, textos); if (b.rosto.vazio < .5) { const a = assinatura(p, b.forma, b.caixa, b.quadro, areas, b.rosto.alvo); b.foco = b.rosto.alvo.slice(0, 2); b.lado = b.rosto.alvo[2]; if (a) b.visual = a.v } } catch (e) { console.warn('rosto', e) } }
   for (const b of saida) if (b.forma.rabicho && !['legenda', 'solto', 'titulo'].includes(b.forma.tipo)) b.tracinhos = pontilhado(img, b, b.quadro, baloes.map(x => x.caixa))
   return { baloes: saida, quadros: ordemQ.filter(q => q.j >= 0).map(q => q.c) }

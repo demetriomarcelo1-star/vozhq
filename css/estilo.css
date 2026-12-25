@@ -196,3 +196,7 @@ label.modo{display:flex;flex-direction:row;margin:0;gap:14px;align-items:flex-st
 #prateleiras{margin-top:30px}
 .qr{display:block;width:220px;height:220px;margin:14px auto;border-radius:12px}.elo{word-break:break-all;text-align:center;color:var(--suave);user-select:all}
 .soCel{display:none}@media(max-width:700px){.soCel{display:inline-flex;align-items:center}.barra .soLargo{display:none}}
+#comandos{position:relative}#volume{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(100% + 6px);display:flex;align-items:center;gap:10px;width:min(360px,100%);padding:8px 16px 8px 8px;background:#1d2024;border:1px solid #4a5157;border-radius:14px;z-index:4;box-shadow:0 8px 30px #000a}#volume[hidden]{display:none}#volume input{flex:1;min-width:0}#volume output{min-width:54px;text-align:right;font-variant-numeric:tabular-nums}#mudo[aria-pressed=true]{color:var(--amar)}
+@media(max-width:380px){#comandos .ic{width:42px}}
+.msg .ouvir{display:inline-flex;align-items:center;gap:6px;min-height:36px;margin-top:6px;padding:0 10px 0 6px;border-radius:9px;color:var(--luz2);font-size:15px;font-weight:600}.msg .ouvir:hover{color:var(--amar)}.msg .ouvir svg{width:20px;height:20px}
+#caraBitoca.falando .olhos{animation:falaolho .42s ease-in-out infinite alternate}@keyframes falaolho{to{transform:scaleY(.55);transform-origin:0 -34px}}

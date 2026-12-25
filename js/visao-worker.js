@@ -14,7 +14,7 @@ async function preparar(fios) {
   const det = await abrir('PP-OCRv6_det_small.onnx'), rec = await abrir('PP-OCRv6_rec_small.onnx'), alfabeto = prepararAlfabeto(await (await pegar('ocr_letras.txt')).text())
   try { carregarPalavras(await (await pegar('palavras.txt')).text()); registrarNomes([...todosNomes(), ...LUGARES]) } catch (e) { console.warn('Sem dicionário na leitura', e) }
   let rosto = null, galeria = null, perfis = null
-  try { const v = new Float32Array(await (await pegar('galeria.bin')).arrayBuffer()), g = await (await pegar('galeria.json')).json(); rosto = await abrir('personagens.int8.onnx'); galeria = { v, ...g }; perfis = { v: new Float32Array(await (await pegar('perfis.bin')).arrayBuffer()), grupos: await (await pegar('perfis.json')).json() } } catch (e) { console.warn('Sem reconhecedor de personagens', e) }
+  try { const v = new Float32Array(await (await pegar('galeria2.bin')).arrayBuffer()), g = await (await pegar('galeria2.json')).json(); rosto = await abrir('personagens.int8.onnx'); galeria = { v, ...g }; perfis = { v: new Float32Array(await (await pegar('perfis.bin')).arrayBuffer()), grupos: await (await pegar('perfis.json')).json() } } catch (e) { console.warn('Sem reconhecedor de personagens', e) }
   return {
     reconhecerRosto: rosto && (async (t, n) => comparar(Object.values(await rosto.run({ x: new ort.Tensor('float32', t, [n, 3, 224, 224]) }))[0].data, galeria, perfis)),
     alfabeto, posto: postoDe,

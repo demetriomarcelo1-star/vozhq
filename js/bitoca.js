@@ -159,6 +159,10 @@ export async function responder(texto) {
   // versão
   if (temAlgum('versao|novidades?|atualizacao|o que mudou|o que ha de novo').test(q) && !/como/.test(q)) return { t: `Você está na versão ${VERSAO}. O que chegou nela:`, li: NOVIDADES[0].itens, op: [['Ver todas', () => acoes.novidades()]] }
   // comandos
+  if (/volume|\bmudo\b|\b(?:tir|cort|deslig)\w* o som|mais (?:alto|baixo)|sem som|volt\w* o som/.test(q) && !/^(?:como|onde|o que|qual)/.test(q)) {
+    const n = q.match(/(\d{1,3})/), v = op.volume ?? 1, novo = n ? n[1] / 100 : /mudo|sem som|(?:tir|cort|deslig)\w* o som/.test(q) ? 0 : /volt\w* o som/.test(q) ? op.volumeAntes || 1 : /aument|sub|alto|mais volume/.test(q) ? v + .2 : /baix|abaix|dimin|reduz|menos/.test(q) ? v - .2 : null
+    if (novo !== null) { L.porVolume(novo); return { t: op.volume ? `Volume em ${Math.round(op.volume * 100)}%.` : 'Sem som. Diga “voltar o som” quando quiser.' } }
+  }
   if (/(?:mais|fal[ae]|leia|ler|bem) (?:rapid|depress)|aceler/.test(q)) return ritmo(1.1)
   if (/mais (?:devagar|lent|calm)|desaceler|fal[ae] devagar/.test(q)) return ritmo(.9)
   if (/(?:lig|ativ|toc|coloc|poe|bot)\w* .*(?:trilha|musica)/.test(q)) { op.trilha = .5; guardarOp(); return { t: 'Trilha de cinema ligada em 50%. Ela segue o clima da cena.' } }
@@ -216,7 +220,7 @@ async function comIA(p, fs) { const ctx = fs.map(({ d }) => `[${nomeObra(d.id)},
 export const cara = () => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '-72 -128 144 140'); s.setAttribute('class', 'bitoca'); s.innerHTML = '<path d="M0-74v-34" stroke="#17110f" stroke-width="7"/><circle cx="0" cy="-114" r="11" fill="#e6392f"/><rect x="-66" y="-76" width="132" height="82" rx="30" fill="#7cc3cf" stroke="#17110f" stroke-width="6"/><rect x="-48" y="-56" width="96" height="44" rx="21" fill="#12262c"/><g class="olhos" fill="#7cf0ff"><circle cx="-20" cy="-34" r="10"/><circle cx="20" cy="-34" r="10"/></g>'; return s }
 const saudacao = () => { const h = new Date().getHours(); return (h < 5 ? 'Madrugada boa para um gibi.' : h < 12 ? 'Bom dia!' : h < 18 ? 'Boa tarde!' : 'Boa noite!') + ' O que vamos achar?' }
 const sugestoes = () => { const o = L.atual(), g = [...gente].sort((a, b) => b[1].n - a[1].n)[0]?.[0]; return [o ? 'Resuma até aqui' : 'O que eu leio agora?', g ? `Quem é ${g}?` : 'O que você faz?', o ? 'Mais devagar' : 'Como troco uma voz?', 'O que você aprendeu?'] }
-let falarAlto = localStorage.getItem('vozhq.bitocavoz') === '1', capaDe = async () => ''
+let falarAlto = localStorage.getItem('vozhq.bitocavoz') !== '0', capaDe = async () => ''
 function balao(r) {
   const n = el('div', { class: 'msg dele' }, el('p', {}, r.t)); if (r.li?.length) n.append(el('ul', {}, r.li.map(x => el('li', {}, x))))
   if (r.fatos?.length) n.append(el('ul', { class: 'fatos' }, r.fatos.map(f => el('li', {}, el('span', {}, f.r), el('button', { class: 'ic', 'aria-label': 'Esquecer: ' + f.r, onclick: async e => { mem.fatos = mem.fatos.filter(x => x !== f); await guardar(); e.target.closest('li').remove() } }, icone('x'))))))
@@ -224,15 +228,35 @@ function balao(r) {
   for (const c of r.cs || []) { const im = el('img', { alt: '' }); capaDe(c.capa).then(u => u && (im.src = u)); n.append(el('button', { class: 'achado', onclick: () => { c.fazer(); if (innerWidth < 820) fecharPainel() } }, im, el('span', {}, el('b', {}, c.t), el('small', {}, c.s || '')))) }
   if (r.op?.length) n.append(el('div', { class: 'fichas' }, r.op.map(([t, f]) => el('button', { onclick: async e => { e.target.closest('.fichas').remove(); const x = await f(); if (x?.t) dizer(x) } }, t)))); if (r.sug) n.append(el('div', { class: 'fichas' }, r.sug.map(s => el('button', { onclick: () => enviar(s) }, s)))); return n
 }
-function dizer(r) { const c = $('conversa'), n = balao(r); c.append(n); n.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); if (falarAlto && r.t && !L.depurar().tocando) { const f = { texto: r.t.slice(0, 260), quem: 'Bitoca', emocao: 'Alegria', forca: .4 }; A.ligar(); L.prepararTexto().then(() => A.dublar(A.preparar(f, { voz: 'orion' }, op), f)).catch(() => {}) } }
-export async function enviar(t) { t = t.trim(); if (!t) return; ultima = t; $('conversa').append(el('div', { class: 'msg eu' }, t)); $('pergunta').value = ''; const p = el('div', { class: 'msg dele pensando' }, 'Procurando'); $('conversa').append(p); p.scrollIntoView({ block: 'nearest' }); let r; try { r = await responder(t) } catch (e) { console.error(e); r = { t: 'Dei um curto aqui. Tenta perguntar de outro jeito?' } } p.remove(); if (r) dizer(r) }
-export function abrirPainel() { $('bitoca').hidden = false; document.body.classList.add('combitoca'); if (!$('conversa').children.length) estudar().then(() => { const nova = localStorage.getItem('vozhq.bitocaversao') !== VERSAO; dizer({ t: nova ? `Oi, eu sou o Bitoca! Acho revistas e cenas, comando o app e converso sobre Marvel, DC e cinema. Já li o guia da versão ${VERSAO}.` : saudacao(), sug: sugestoes() }); localStorage.setItem('vozhq.bitocaversao', VERSAO) }); if (innerWidth > 820) $('pergunta').focus() }
-export function fecharPainel() { $('bitoca').hidden = true; document.body.classList.remove('combitoca') }
+// ───────── voz do Bitoca ─────────
+export const vozDele = () => localStorage.getItem('vozhq.bitocaquem') || 'gael'
+/** O que a tela mostra vira conversa: sem links, sem abreviação, e cada item da lista termina como frase. */
+export function paraOuvir(r) {
+  const fim = t => (t = String(t || '').trim()) && (/[.!?…”"]$/.test(t) ? t : t.replace(/[:;,]$/, '') + '.'), c = (r.cs || []).slice(0, 2).map(c => fim(c.t) + (c.s ? ' ' + fim(c.s) : ''))
+  return [fim(r.t), ...(r.li || []).map(fim), ...(r.fatos || []).slice(0, 5).map(f => fim(f.r)), ...c].filter(Boolean).join(' ')
+    .replace(/https?:\/\/\S+|\p{Extended_Pictographic}/gu, '').replace(/\bpágs?\.\s*/giu, 'página ').replace(/\bvol\.\s*/giu, 'volume ').replace(/\bn[ºo°]\.?\s*(?=\d)/giu, 'número ').replace(/#\s*(?=\d)/g, 'número ').replace(/\s*[·•|]\s*/g, ', ').replace(/\((\d{4})\)/g, ', de $1,').replace(/,\s*([.,])/g, '$1').replace(/\s+([,.])/g, '$1').replace(/\s+/g, ' ').trim()
+}
+/** Frases curtas em grupos: a primeira começa logo, e a próxima é gravada enquanto ele fala. */
+const trechos = t => { const o = []; for (const f of t.match(/[^.!?…]+[.!?…]+["”’)]*\s*|[^.!?…]+$/g) || []) { const u = o.at(-1); if (u && o.length > 1 && u.length + f.length < 190 || u && u.length < 28) o[o.length - 1] += f; else o.push(f) } return o.map(x => x.trim()).filter(x => /[\p{L}\d]/u.test(x)) }
+let vezVoz = 0
+export function calar() { vezVoz++; $('caraBitoca').classList.remove('falando'); if (!L.depurar().tocando) A.parar() }
+export async function falar(r) {
+  L.parar(); calar(); const eu = vezVoz, fs = trechos(paraOuvir(r)).slice(0, 14).map(texto => ({ texto, quem: 'Bitoca', emocao: /!$/.test(texto) && texto.length < 90 ? 'Alegria' : /\?$/.test(texto) ? 'Dúvida' : 'Natural', forca: .45 }))
+  if (!fs.length) return; A.ligar(); await L.prepararTexto(); const pr = fs.map(f => A.preparar(f, { voz: vozDele() }, { ...op, atuacao: 1 })); $('caraBitoca').classList.add('falando')
+  try { for (let k = 0; k < fs.length; k++) { const g = pr[k].gravar(0); if (pr[k + 1]) g.then(() => pr[k + 1].gravar(0)).catch(() => {}); await g; if (eu !== vezVoz || !await A.dublar(pr[k], fs[k])) break; if (k + 1 < fs.length) await new Promise(ok => setTimeout(ok, 210)); if (eu !== vezVoz) break } }
+  catch (e) { console.warn('voz do Bitoca', e); const v = window.speechSynthesis?.getVoices().find(v => /^pt/i.test(v.lang)); if (v && eu === vezVoz) { const u = new SpeechSynthesisUtterance(paraOuvir(r)); u.voice = v; u.lang = v.lang; u.volume = Math.min(1, op.volume ?? 1); speechSynthesis.speak(u) } else recado('A voz ainda está sendo preparada. Toque em Ouvir daqui a pouco.') }
+  if (eu === vezVoz) $('caraBitoca').classList.remove('falando')
+}
+/** Durante a dublagem, um comando curto ("mais devagar") não interrompe a história. */
+function dizer(r, falada = true) { const c = $('conversa'), n = balao(r); if (r.t) n.append(el('button', { class: 'ouvir', onclick: () => falar(r) }, icone('som'), 'Ouvir')); c.append(n); n.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); if (falada && falarAlto && r.t && !(L.depurar().tocando && r.t.length < 90 && !r.li && !r.cs)) falar(r) }
+export async function enviar(t) { t = t.trim(); if (!t) return; calar(); A.ligar(); ultima = t; $('conversa').append(el('div', { class: 'msg eu' }, t)); $('pergunta').value = ''; const p = el('div', { class: 'msg dele pensando' }, 'Procurando'); $('conversa').append(p); p.scrollIntoView({ block: 'nearest' }); let r; try { r = await responder(t) } catch (e) { console.error(e); r = { t: 'Dei um curto aqui. Tenta perguntar de outro jeito?' } } p.remove(); if (r) dizer(r) }
+export function abrirPainel() { $('bitoca').hidden = false; if (falarAlto && !A.estado.vozPronta) A.aquecer().catch(() => {}); document.body.classList.add('combitoca'); if (!$('conversa').children.length) estudar().then(() => { const nova = localStorage.getItem('vozhq.bitocaversao') !== VERSAO; dizer({ t: nova ? `Oi, eu sou o Bitoca! Acho revistas e cenas, comando o app e converso sobre Marvel, DC e cinema. Já li o guia da versão ${VERSAO}.` : saudacao(), sug: sugestoes() }, false); localStorage.setItem('vozhq.bitocaversao', VERSAO) }); if (innerWidth > 820) $('pergunta').focus() }
+export function fecharPainel() { calar(); $('bitoca').hidden = true; document.body.classList.remove('combitoca') }
 export async function iniciar({ obras, capa, ...a }) {
   obrasDe = obras; capaDe = async id => { const o = obras().find(o => o.id === id); return o ? capa(o) : '' }; acoes = { ...a, bitoca: () => dizer({ t: 'Estou aqui! Pode perguntar.', sug: sugestoes() }) }; mem = { ...NOVA(), ...await banco.ler('geral', 'bitoca') }
   mem.saber ||= {}; setTimeout(() => S.carregar(mem.saber), 3000); setInterval(() => estudarSozinho().catch(e => console.warn(e)), 9e4); $('versaoBitoca').textContent = 'Guia da versão ' + VERSAO; $('caraBitoca').append(cara()); $('abrirBitoca').prepend(cara()); $('bBitoca').prepend(cara())
   $('abrirBitoca').onclick = $('bBitoca').onclick = () => $('bitoca').hidden ? abrirPainel() : fecharPainel(); $('fecharBitoca').onclick = fecharPainel
   $('formBitoca').onsubmit = e => { e.preventDefault(); enviar($('pergunta').value) }
-  const v = $('vozBitoca'), pintar = () => v.setAttribute('aria-pressed', falarAlto); pintar(); v.onclick = () => { falarAlto = !falarAlto; localStorage.setItem('vozhq.bitocavoz', falarAlto ? '1' : '0'); pintar(); if (!falarAlto && !L.depurar().tocando) A.parar(); recado(falarAlto ? 'Bitoca vai responder em voz alta' : 'Bitoca em silêncio') }
+  const v = $('vozBitoca'), pintar = () => v.setAttribute('aria-pressed', falarAlto); pintar(); v.onclick = () => { falarAlto = !falarAlto; localStorage.setItem('vozhq.bitocavoz', falarAlto ? '1' : '0'); pintar(); if (!falarAlto) calar(); recado(falarAlto ? 'Bitoca responde em voz alta' : 'Bitoca em silêncio') }
   const R = window.SpeechRecognition || window.webkitSpeechRecognition; if (R && !window.VozNativa) { $('micBitoca').hidden = false; $('micBitoca').onclick = () => { const r = new R(); r.lang = 'pt-BR'; r.onresult = e => enviar(e.results[0][0].transcript); r.onerror = e => recado(e.error === 'not-allowed' ? 'O microfone está bloqueado neste navegador' : 'Não ouvi. O ditado precisa de internet.'); r.start(); recado('Pode falar', 4000) } }
 }
