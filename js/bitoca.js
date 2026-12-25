@@ -254,7 +254,7 @@ export async function falar(r) {
   L.parar(); calar(); const eu = vezVoz, fs = trechos(paraOuvir(r)).slice(0, 14).map(texto => ({ texto, quem: 'Bitoca', emocao: /!$/.test(texto) && texto.length < 90 ? 'Alegria' : /\?$/.test(texto) ? 'Dúvida' : 'Natural', forca: .45 }))
   if (!fs.length) return; A.ligar(); await L.prepararTexto(); const pr = fs.map(f => A.preparar(f, { voz: vozDele() }, { ...op, atuacao: 1, leitura: 'bitoca' })); $('caraBitoca').classList.add('falando')
   try { for (let k = 0; k < fs.length; k++) { const g = pr[k].gravar(0); if (pr[k + 1]) g.then(() => pr[k + 1].gravar(0)).catch(() => {}); await g; if (eu !== vezVoz || !await A.dublar(pr[k], fs[k])) break; if (k + 1 < fs.length) await new Promise(ok => setTimeout(ok, 210)); if (eu !== vezVoz) break } }
-  catch (e) { console.warn('voz do Bitoca', e); const v = window.speechSynthesis?.getVoices().find(v => /^pt/i.test(v.lang)); if (v && eu === vezVoz) { const u = new SpeechSynthesisUtterance(paraOuvir(r)); u.voice = v; u.lang = v.lang; u.volume = Math.min(1, op.volume ?? 1); speechSynthesis.speak(u) } else recado('A voz ainda está sendo preparada. Toque em Ouvir daqui a pouco.') }
+  catch (e) { console.warn('voz do Bitoca', e); const v = window.speechSynthesis?.getVoices().find(v => /^pt[-_]BR/i.test(v.lang)); if (v && eu === vezVoz) { const u = new SpeechSynthesisUtterance(paraOuvir(r)); u.voice = v; u.lang = v.lang; u.volume = Math.min(1, op.volume ?? 1); speechSynthesis.speak(u) } else recado('A voz ainda está sendo preparada. Toque em Ouvir daqui a pouco.') }
   if (eu === vezVoz) $('caraBitoca').classList.remove('falando')
 }
 /** Durante a dublagem, um comando curto ("mais devagar") não interrompe a história. */

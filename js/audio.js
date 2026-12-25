@@ -160,10 +160,13 @@ function aparar(a) { // tira silêncio das pontas e normaliza o volume percebido
 
 /** Silêncio entre dois pedaços da mesma fala, descontadas as pontas (80 ms) que cada gravação já traz. */
 const folga = (p, i) => Math.max(0, p.receita.silencio * (/[.!?…]["”’)]*$/.test(p.partes[i]) ? 1 : .4) - 80)
+/** Helena sozinha escorrega para o sotaque de Portugal em títulos curtos (“Os partidos de direita”). Só na leitura de livro e documento, metade de uma voz mais firme resolve. */
+const NARRADORA = { 2: .5, 3: .5 }
 export function preparar(fala, elenco, op) {
   const voz = { ...dublador(elenco.voz), ...(elenco.ajuste || {}) }
   voz.tom = (dublador(elenco.voz).tom) * (elenco.tom || 1); voz.ritmo = dublador(elenco.voz).ritmo * (elenco.ritmo || 1)
   if (elenco.efeito !== undefined && elenco.efeito !== null) voz.efeito = elenco.efeito
+  if ((op.leitura === 'livro' || op.leitura === 'doc') && voz.id === 'helena') voz.mix = NARRADORA
   const r = interpretar(fala, voz, op); if (op.leitura === 'livro' || op.leitura === 'doc') { r.silencio = Math.round(220 / Math.max(.8, op.ritmo || 1)); r.pausa = Math.round(260 / Math.max(.8, op.ritmo || 1)) } // leitura corrida: respira no ponto e segue
   const partes = respirar(paraFala(fala.texto, op.leitura))
   // A altura muda na reprodução; o ritmo é compensado na geração para a fala não encolher.

@@ -8,7 +8,7 @@ import * as D from './diretor.js'
 import * as A from './audio.js'
 import * as IA from './ia.js'
 import { estanteDe } from './estantes.js'
-import { abrir as abrirArquivo, prosa, paragrafosPdf, completarPagina, qualTroca, ilegivel } from './arquivos.js'
+import { abrir as abrirArquivo, prosa, paragrafosPdf, completarPagina, sumarioColado, qualTroca, ilegivel } from './arquivos.js'
 
 const VERSAO_ROTEIRO = 8, VERSAO_PROSA = 9 // 9: a frase continua na linha e na página seguinte
 let obra = null, doc = null, falas = [], quadros = [], n = 1, i = 0, tocando = false, vez = 0, aoSair = () => {}
@@ -43,7 +43,7 @@ export function roteiroDe(o, d, p, { refazer = false, aviso, lona } = {}) {
   const k = o.id + ':' + p
   if (emCurso.has(k)) return emCurso.get(k)
   const r = filaPag.then(async () => {
-    if (!refazer) { const s = await banco.ler('roteiros', k); if (s && (s.feito === 'texto' ? s.v === VERSAO_PROSA && !qualTroca(s.falas.map(f => f.texto).join(' ')) : (s.v === VERSAO_ROTEIRO || ['revisado', 'ia'].includes(s.feito)) && !(d.tipo === 'texto' && s.falas.some(f => f.ini !== undefined && f.fim > (d.paginas[p - 1][f.bloco]?.s.length ?? 0))))) { prepararTexto().then(() => estudarPronuncia(s, o)); return s } }
+    if (!refazer) { const s = await banco.ler('roteiros', k); if (s && (s.feito === 'texto' ? s.v === VERSAO_PROSA && !s.falas.some(f => sumarioColado(f.texto)) && !qualTroca(s.falas.map(f => f.texto).join(' ')) : (s.v === VERSAO_ROTEIRO || ['revisado', 'ia'].includes(s.feito)) && !(d.tipo === 'texto' && s.falas.some(f => f.ini !== undefined && f.fim > (d.paginas[p - 1][f.bloco]?.s.length ?? 0))))) { prepararTexto().then(() => estudarPronuncia(s, o)); return s } }
     await prepararTexto(); await reaprender(o)
     const s = await criarRoteiro(o, d, p, aviso, lona); s.v = s.feito === 'texto' ? VERSAO_PROSA : VERSAO_ROTEIRO
     await banco.salvar('roteiros', k, s); await salvarObra(o); estudarPronuncia(s, o)
@@ -202,7 +202,7 @@ let prox = null
 // ───────── câmera ─────────
 let cam = { x: 0, y: 0, k: 1 }, livre = false
 function aplicar() { folha.style.transform = `translate(${cam.x}px,${cam.y}px) scale(${cam.k})` }
-function area() { const r = palco.getBoundingClientRect(), limpo = leitor.classList.contains('limpo'), leg = $('legenda').hidden ? 0 : $('legenda').offsetHeight + 16, topo = limpo ? 14 : 66, base = (limpo ? 22 : Math.max(118, $('comandos').offsetHeight + $('trilho').offsetHeight + 16)) + leg; return { w: r.width, h: Math.max(140, r.height - topo - base), topo } }
+function area() { const r = palco.getBoundingClientRect(), limpo = leitor.classList.contains('limpo'), leg = $('legenda').hidden ? 0 : $('legenda').offsetHeight + 16, topo = limpo ? 14 : 66, base = (limpo ? 22 + $('fixos').offsetHeight : Math.max(118, $('comandos').offsetHeight + $('trilho').offsetHeight + 16)) + leg; return { w: r.width, h: Math.max(140, r.height - topo - base), topo } }
 function focar(b, folga = .03, direto = false, max = 3.2) {
   const { w, h, topo } = area(), W = arte.width, H = arte.height, x = b[0] * W, y = b[1] * H, bw = (b[2] - b[0]) * W, bh = (b[3] - b[1]) * H, m = Math.min(w, h) * folga
   const k = Math.min((w - 2 * m) / bw, (h - 2 * m) / bh, max * Math.min(w / W, h / H) * 2.2, 2.4)
@@ -413,7 +413,8 @@ export function estudio(nome) {
 // ───────── controles ─────────
 $('tocar').onclick = alternar; $('falaAnt').onclick = () => pular(-1); $('falaProx').onclick = () => pular(1)
 $('pagAnt').onclick = () => irPagina(n - 1, 0, tocando); $('pagProx').onclick = () => irPagina(n + 1, 0, tocando)
-$('voltar').onclick = () => history.state?.lendo ? history.back() : sairLeitor()
+$('voltar').onclick = $('fInicio').onclick = () => history.state?.lendo ? history.back() : sairLeitor()
+$('fPausar').onclick = alternar; $('fMais').onclick = () => acordar(); $('fParar').onclick = () => { parar(); if (falas.length) mostrar(0); recado('Parado. O play recomeça desta página.') }
 $('pagina').oninput = e => $('numPagina').textContent = e.target.value + ' de ' + doc.total; $('pagina').onchange = e => irPagina(+e.target.value, 0, tocando)
 $('falouErrado').onclick = falouErrado; $('bElenco').onclick = abrirElenco; $('nomeFala').onclick = $('emoFala').onclick = () => editar(i); $('rosto').onclick = () => { if (falas[i]) { if (tocando) parar(); estudio(falas[i].quem) } }
 function abrirRoteiro(s) { $('roteiro').hidden = !s; leitor.classList.toggle('comroteiro', s); $('bRoteiro').setAttribute('aria-pressed', s); setTimeout(() => falas[i] && doc?.tipo !== 'texto' ? seguir(falas[i]) : null, 320) }
@@ -454,7 +455,7 @@ const soltar = e => {
 palco.addEventListener('pointerup', soltar); palco.addEventListener('pointercancel', e => { dedos.delete(e.pointerId); ini = null; palco.classList.remove('arrasta') })
 palco.addEventListener('wheel', e => { if (doc?.tipo !== 'imagem') return; e.preventDefault(); palco.classList.add('direto'); if (e.ctrlKey || e.altKey) { const k = Math.max(.08, Math.min(5, cam.k * Math.exp(-e.deltaY * .0022))), r = k / cam.k; cam = { k, x: e.clientX - (e.clientX - cam.x) * r, y: e.clientY - (e.clientY - cam.y) * r } } else { cam.y -= e.deltaY; cam.x -= e.deltaX } livre = true; aplicar() }, { passive: false })
 palco.addEventListener('dblclick', () => { livre = false; falas[i] ? seguir(falas[i]) : enquadrarPagina() })
-document.addEventListener('pointermove', () => obra && acordar(), { passive: true })
+document.addEventListener('pointermove', e => obra && !e.target.closest?.('#fixos') && acordar(), { passive: true }) // sobre os botões fixos nada pode trocar de lugar
 addEventListener('keydown', e => {
   if (!obra || $('janela').open || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) && e.target.type !== 'range') return
   if (e.target.id === 'nivel') { if (e.key === 'Escape') { abrirVolume(false); $('bVolume').focus() } if (e.key !== ' ') return }

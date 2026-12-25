@@ -98,8 +98,26 @@ export function colar(a, b) {
   if (/^(?:l[oa]s?|n[oa]s|se|me|te|lhes?|vos)(?!\p{L})/u.test(b) && (/[áéêíôú]$/u.test(v) || !/^l[oa]/.test(b) && (/(?:ou|ava|avam|ia|iam|eu|iu|aram|eram|iram|ei|ando|endo|indo)$/.test(v) || v.length > 4 && /[aei]r$/.test(v)))) return a + b // virou-se, sentar-se, enviá-lo
   return /^\p{Ll}/u.test(b) ? a.slice(0, -1) + b : a + b
 }
+// ───── sumário: “Introdução........ 3” vira “Introdução. Página 3.”, um item de cada vez ─────
+const PONTOS = '\\s*(?:[.…·•_]\\s?){4,}\\s*', NUM = '(\\d{1,4}|[ivxl]{1,6})', ITEM_SUM = new RegExp('^(.*?\\p{L}.*?)' + PONTOS + NUM + '\\s*$', 'u'), ITENS_SUM = new RegExp('(\\S.*?)' + PONTOS + NUM + '(?!\\p{L}|\\d)', 'gu')
+const itemSumario = (t, n) => t.trim().replace(/[\s.…·_,:;-]+$/, '') + (/[!?]\s*$/.test(t) ? ' ' : '. ') + 'Página ' + n + '.'
+/** A fala guardada por uma versão antiga ainda traz o sumário colado? */
+export const sumarioColado = s => (s.match(ITENS_SUM) || []).length > 2
+const crescente = l => l.filter((n, k) => !k || n >= l[k - 1]).length >= l.length * .8
+/** Marca as linhas do sumário de uma página e junta o número que veio solto na margem direita. */
+function acharSumario(linhas) {
+  const so = l => /^\s*\d{1,4}\s*$/.test(l.s), pares = []
+  for (const n of linhas) if (so(n) && n.y0 < .93) { const l = linhas.filter(l => l !== n && !so(l) && /\p{L}/u.test(l.s) && Math.abs(l.y1 - n.y1) < n.h * .5 && l.x1 < n.x0 + n.h * .2).sort((a, b) => b.x1 - a.x1)[0]; if (l) pares.push([l, n]) }
+  const dir = Math.max(0, ...pares.map(p => p[1].x1)), bons = pares.filter(p => Math.abs(p[1].x1 - dir) < p[1].h * .8), ch = linhas.filter(l => ITEM_SUM.test(l.s)), chama = linhas.some(l => /^\s*(?:sum[áa]rio|[íi]ndice|conte[úu]do)\s*$/i.test(l.s))
+  if (bons.length >= (chama || ch.length > 2 ? 2 : 5) && crescente(bons.map(p => +p[1].s))) { const fora = new Set(); for (const [l, n] of bons) { if (ITEM_SUM.test(l.s)) continue; l.s = l.s.replace(/[\s.…·_]+$/, '') + ' ........ ' + n.s.trim(); l.x1 = Math.max(l.x1, n.x1); fora.add(n) } linhas = linhas.filter(l => !fora.has(l)) }
+  const itens = linhas.filter(l => ITEM_SUM.test(l.s)); if (itens.length < (chama ? 2 : 3)) return linhas
+  for (const l of itens) { const m = l.s.match(ITEM_SUM); l.item = true; l.s = itemSumario(m[1], m[2]) }
+  return linhas
+}
 /** Arquivos que gravam cada linha como se fosse um parágrafo: junta de novo o que é da mesma frase. */
 export function juntarLinhas(blocos) {
+  const nsum = blocos.reduce((s, b) => s + (b.s.match(ITENS_SUM) || []).length, 0)
+  if (nsum > 2) blocos = blocos.flatMap(b => { const ms = [...b.s.matchAll(ITENS_SUM)]; if (!ms.length) return [b]; const fim = ms.at(-1).index + ms.at(-1)[0].length, r = b.s.slice(fim).trim(); return [...ms.map((m, k) => ({ ...b, novo: b.novo && !k, li: true, s: itemSumario(m[1], m[2]) })), ...(r ? [{ ...b, novo: false, s: r }] : [])] })
   const ps = blocos.filter(b => b.t === 'p' && !b.li); let quebras = 0; for (let i = 1; i < blocos.length; i++) { const a = blocos[i - 1], b = blocos[i]; if (a.t === 'p' && b.t === 'p' && !a.li && !b.li && a.s.length > 24 && aberta(a.s) && MINUSCULA.test(b.s) && !ITEM.test(b.s)) quebras++ }
   const tam = ps.map(b => b.s.length).sort((a, b) => a - b), L = tam[Math.floor(tam.length * .9)] || 0, partido = L < 170 && quebras >= 2 && quebras > ps.length * .1, out = []
   for (let k = 0; k < blocos.length; k++) {
@@ -196,7 +214,8 @@ export function paragrafosPdf(itens) {
     if (c && linhas.every(l => c.linhas.some(n => n.s === l.s && n.x0 === l.x0 && n.x1 === l.x1))) linhas = c.linhas // só reordena: aqui o texto não pode ser partido
     else { const cruza = linhas.filter(l => l.x0 < .46 && l.x1 > .54).length, esq = linhas.filter(l => l.x1 < .53).length, dir = linhas.filter(l => l.x0 > .47).length; if (cruza < linhas.length * .2 && esq > 5 && dir > 5) linhas.sort((a, b) => (a.x0 > .47) - (b.x0 > .47) || a.y0 - b.y0) }
   }
-  for (const l of linhas) if (l.lista) l.s = l.s.replace(/^(.*?)[\s.…·,_-]*[\s.…·_](\d{1,3})\s*$/, (_, t, n) => t ? t + (/[!?]$/.test(t) ? ' ' : '. ') + 'Página ' + n + '.' : _)
+  linhas = acharSumario(linhas)
+  for (const l of linhas) if (l.lista && !l.item) l.s = l.s.replace(/^(.*?)[\s.…·,_-]*[\s.…·_](\d{1,3})\s*$/, (_, t, n) => t ? t + (/[!?]$/.test(t) ? ' ' : '. ') + 'Página ' + n + '.' : _)
   const ps = [], hs = linhas.map(l => l.h).sort((a, b) => a - b), hm = hs[hs.length >> 1]
   // página de espaço duplo: a distância normal entre as linhas é grande e não separa parágrafos
   const larg = linhas.map(l => l.x1 - l.x0).sort((a, b) => a - b)[Math.floor(linhas.length * .9)], vs = []
@@ -205,8 +224,8 @@ export function paragrafosPdf(itens) {
   vs.sort((a, b) => a - b); const vao = vs.length > 2 ? Math.max(.95, vs[vs.length >> 1] * 1.35) : .95
   for (const l of linhas) {
     if (/^\s*(?:\d{1,4}|p[áa]g(?:ina)?\.? ?\d+)\s*$/i.test(l.s) && (l.y0 > .9 || l.y1 < .08)) continue
-    const p = ps.at(-1), virou = p && l.col !== undefined && (l.col !== p.col || l.faixa !== p.faixa), novo = !p || (virou ? p.larga || l.larga || p.grande || /[.!?…:"”]\s*$/.test(p.s) : l.y0 - p.y1 > l.h * (l.faixa === undefined ? vao : Math.max(.7, vao > .95 ? vao : 0)) && !(!l.lista && l.y0 - p.y1 < l.h * 2.6 && p.ult && segue(p.ult, l) && l.x0 < p.x1) || l.y0 < p.y0 - .01 || Math.abs(l.h - p.h) > l.h * (l.faixa === undefined ? .22 : .6) || l.x0 - p.x0 > l.h * .9 && /[.!?…:"”]\s*$/.test(p.s) || /^\s*[—–]/.test(l.s) && !(aberta(p.s) && MINUSCULA.test(l.s)) || /^\s*-\s/.test(l.s) && !(aberta(p.s) && MINUSCULA.test(l.s)) || l.x0 > p.x1)
-    if (novo) ps.push({ s: l.s.trim(), x0: l.x0, x1: l.x1, y0: l.y0, y1: l.y1, h: l.h, col: l.col, faixa: l.faixa, larga: l.larga, grande: l.lista || l.h > hm * (l.faixa === undefined ? 1.35 : 1.7) || !!l.larga && l.s.length < 60, linhas: [[l.x0, l.y0, l.x1, l.y1, l.s.trim().length]] })
+    const p = ps.at(-1), virou = p && l.col !== undefined && (l.col !== p.col || l.faixa !== p.faixa), novo = !p || (l.item || p.ult?.item) && !(l.item && !p.ult.item && !p.grande && aberta(p.s) && l.y0 - p.y1 < l.h * .95 && MINUSCULA.test(l.s)) || (virou ? p.larga || l.larga || p.grande || /[.!?…:"”]\s*$/.test(p.s) : l.y0 - p.y1 > l.h * (l.faixa === undefined ? vao : Math.max(.7, vao > .95 ? vao : 0)) && !(!l.lista && l.y0 - p.y1 < l.h * 2.6 && p.ult && segue(p.ult, l) && l.x0 < p.x1) || l.y0 < p.y0 - .01 || Math.abs(l.h - p.h) > l.h * (l.faixa === undefined ? .22 : .6) || l.x0 - p.x0 > l.h * .9 && /[.!?…:"”]\s*$/.test(p.s) || /^\s*[—–]/.test(l.s) && !(aberta(p.s) && MINUSCULA.test(l.s)) || /^\s*-\s/.test(l.s) && !(aberta(p.s) && MINUSCULA.test(l.s)) || l.x0 > p.x1)
+    if (novo) ps.push({ s: l.s.trim(), x0: l.x0, x1: l.x1, y0: l.y0, y1: l.y1, h: l.h, col: l.col, faixa: l.faixa, larga: l.larga, grande: l.lista || l.item || l.h > hm * (l.faixa === undefined ? 1.35 : 1.7) || !!l.larga && l.s.length < 60, linhas: [[l.x0, l.y0, l.x1, l.y1, l.s.trim().length]] })
     else { p.s = colar(p.s, l.s); if (virou) { p.col = l.col; p.faixa = l.faixa; p.x0 = l.x0; p.x1 = l.x1; p.y0 = l.y0 } p.x0 = Math.min(p.x0, l.x0); p.x1 = Math.max(p.x1, l.x1); p.y1 = l.y1; p.linhas.push([l.x0, l.y0, l.x1, l.y1, l.s.trim().length]) }
     ps.at(-1).ult = l
   }

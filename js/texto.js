@@ -267,6 +267,7 @@ export const definirDiccao = f => dicao = f
 export function paraFala(t, leitura = 'hq') {
   let s = ' ' + String(t).normalize('NFC') + ' '
   if (leitura === 'hq' || leitura === 'bitoca') s = romanos(s, extenso)
+  if (leitura === 'livro' || leitura === 'doc') s = s.replace(/\s*(?:[.…·_]\s?){5,}\s*(\d{1,4})(?!\d)/g, '. Página $1. ').replace(/[.…·_]{5,}/g, ', ')
   if (leitura === 'livro' || leitura === 'doc') s = (leitura === 'doc' ? comoSeLeDocumento : comoSeLe)(s, extenso, w => posto.has(w.toLowerCase()) || nomes.has(w.toLowerCase()))
   s = s.replace(/<[^>]*>/g, ' ').replace(/["“”«»*_#~^|<>{}\[\]\\]/g, ' ').replace(/[()]/g, ', ').replace(/…/g, '...').replace(/\s[-–—]+\s/g, ', ').replace(/^\s*[-–—]+\s*/, '').replace(/--+/g, ', ')
   s = s.replace(/(?<!\p{L})(\p{L}{2,4})\.(?=\s)/gu, (m, a) => ABREV[a.toLowerCase()] && a.toLowerCase() !== 'av' || a === 'Av' ? ABREV[a.toLowerCase()] : m)
