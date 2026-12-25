@@ -50,10 +50,23 @@ export async function conversar(pedido) {
   if (!r.ok) throw Error('IA ' + r.status); const t = (await r.json()).candidates?.[0]?.content?.parts?.map(p => p.text || '').join('').trim(); if (!t) throw Error('IA sem resposta'); return t
 }
 
-/** Uma volta do agente: manda a conversa e as ferramentas, devolve a mensagem do modelo inteira (com as assinaturas dele). */
+let emUso = '' // o modelo que começou o pedido termina o pedido: as assinaturas são dele
+/** Uma volta do agente: manda a conversa e as ferramentas, devolve a mensagem do modelo inteira (com as assinaturas dele).
+ *  No começo de um pedido, se o modelo escolhido estiver sem limite ou fora do ar, tenta até dois outros. */
 export async function agir(corpo, sinal) {
-  const { chave, modelo } = cfg(), tempo = AbortSignal.timeout ? AbortSignal.any?.([sinal, AbortSignal.timeout(45000)]) || sinal : sinal
-  const r = await fetch(API + 'models/' + modelo + ':generateContent', { method: 'POST', signal: tempo, headers: { 'Content-Type': 'application/json', 'x-goog-api-key': chave }, body: JSON.stringify(corpo) })
-  if (!r.ok) throw Error(r.status === 429 ? 'O limite grátis da IA acabou por agora' : r.status === 400 || r.status === 403 ? 'O Google recusou o pedido. Confira a chave em Ajustes' : r.status === 404 ? 'Este modelo saiu do ar. Escolha outro em Ajustes' : 'A IA está fora do ar (erro ' + r.status + ')')
+  const { modelo, modelos = [] } = cfg(), meio = corpo.contents.some(c => c.parts.some(p => p.functionCall))
+  const fila = meio && emUso ? [emUso] : [modelo, ...modelos.filter(m => m !== modelo && /flash/.test(m)).slice(0, 2)]; let erro
+  for (const m of fila) try { const r = await umaVolta(m, corpo, sinal); emUso = m; return r } catch (e) { erro ||= e; if (sinal?.aborted || ![404, 429, 500, 503].includes(e.status)) throw e }
+  throw erro
+}
+async function umaVolta(modelo, corpo, sinal) {
+  const tempo = AbortSignal.timeout ? sinal ? AbortSignal.any?.([sinal, AbortSignal.timeout(45000)]) || sinal : AbortSignal.timeout(45000) : sinal
+  let r; try { r = await fetch(API + 'models/' + modelo + ':generateContent', { method: 'POST', signal: tempo, headers: { 'Content-Type': 'application/json', 'x-goog-api-key': cfg().chave }, body: JSON.stringify(corpo) }) } catch (e) { throw Error(e.name === 'TimeoutError' ? 'A IA demorou demais para responder' : 'Não consegui falar com o Google') }
+  if (!r.ok) throw Object.assign(Error(r.status === 429 ? 'O limite de uso da IA acabou por agora' : r.status === 400 || r.status === 403 ? 'O Google recusou o pedido. Confira a chave em Ajustes' : r.status === 404 ? 'Este modelo saiu do ar. Escolha outro em Ajustes' : 'A IA está fora do ar (erro ' + r.status + ')'), { status: r.status })
   const m = (await r.json()).candidates?.[0]?.content; if (!m?.parts?.length) throw Error('A IA não respondeu'); return { role: 'model', parts: m.parts }
+}
+/** Prova de verdade: a IA precisa acionar uma ferramenta, não só aceitar a chave. */
+export async function provar() {
+  const m = await agir({ contents: [{ role: 'user', parts: [{ text: 'Acione a ferramenta sinal_de_vida agora.' }] }], tools: [{ functionDeclarations: [{ name: 'sinal_de_vida', description: 'Confirma que a IA consegue acionar ferramentas do app.' }] }] })
+  if (!m.parts.some(p => p.functionCall?.name === 'sinal_de_vida')) throw Error('Este modelo responde, mas não executa ações. Escolha outro na lista'); return emUso
 }

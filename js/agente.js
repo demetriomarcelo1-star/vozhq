@@ -99,7 +99,7 @@ export async function comIA(pedido, passo) {
   const eu = ++vez, r = { t: '', cs: [], feitos: [] }, falas = [...conversa, { role: 'user', parts: [{ text: pedido }] }]; ctl = new AbortController()
   const parou = () => { if (eu !== vez) throw Object.assign(Error('Parado.'), { parado: true, r }) }
   for (let volta = 0; volta < 10; volta++) {
-    let m; try { m = await IA.agir({ systemInstruction: { parts: [{ text: PAPEL() }] }, contents: falas, tools: [{ functionDeclarations: DECLARA }], generationConfig: { temperature: .3 } }, ctl.signal) } catch (e) { parou(); e.r = r; throw e }
+    let m; try { m = await IA.agir({ systemInstruction: { parts: [{ text: PAPEL() }] }, contents: falas, tools: [{ functionDeclarations: DECLARA }] }, ctl.signal) } catch (e) { parou(); e.r = r; throw e }
     parou(); falas.push(m); const pede = m.parts.filter(p => p.functionCall).map(p => p.functionCall)
     if (!pede.length) { r.t = m.parts.filter(p => p.text && !p.thought).map(p => p.text).join('').replace(/\*\*|^#+ /gm, '').trim() || (r.feitos.length ? 'Pronto.' : ''); if (!r.t) throw Object.assign(Error('A IA não respondeu.'), { r }); break }
     const volta_ = []

@@ -110,7 +110,10 @@ const HAB = [
   { n: 'Comandar o app', ex: ['Abra o Thor na página 5 e fale mais devagar', 'Próxima página', 'Mais devagar', 'Ligar a trilha', 'Procurar repetidas', 'Procurar atualização'] },
   { n: 'Aprender com você', ex: ['Aprenda que meu herói favorito é o Thor', 'Blake se fala Bleique', 'O que você aprendeu?'] },
 ]
-const oQueFaco = () => ({ t: 'Eu cuido da sua estante, comando o app e converso sobre quadrinhos e cinema. Se eu não souber, pesquiso na Wikipédia e guardo. Toque num exemplo:', li: HAB.map(h => h.n), sug: ['Quem é Thanos?', 'Filmes da Marvel em ordem', 'O que eu leio agora?', 'Que partes faltam?', 'Conte uma curiosidade', 'O que você aprendeu?'] })
+const oQueFaco = () => IA.disponivel()
+  ? { t: 'Meu cérebro de IA está ligado. Peça do seu jeito, até várias coisas juntas, que eu planejo e faço:', li: ['Escolher por você: “quero algo curto que ainda não li”', 'Montar maratonas: “monte uma fila dos X-Men em ordem”', 'Responder sobre a história: “por que eles brigaram?”, nas páginas que já li', 'Comandar a leitura: página, volume, ritmo, trilha e vozes', 'Pesquisar heróis, filmes e autores', 'Lembrar do que você me contar', 'Não apago nada e não mexo fora do VozHQ'], sug: ['Quero algo curto que ainda não li', 'Que partes faltam?', 'O que eu leio agora?', 'O que você aprendeu?'] }
+  : { t: 'Você manda e eu executo, até várias coisas de uma vez. Também converso sobre quadrinhos e cinema. Toque num exemplo:', li: HAB.map(h => h.n), sug: ['Quem é Thanos?', 'Filmes da Marvel em ordem', 'O que eu leio agora?', 'Que partes faltam?', 'O que você aprendeu?', 'Ligar o cérebro de IA'] }
+const PEDE_LISTA = /^(?:o que|oque|em que|no que|como|quais|qual)\b.*(?:voce|tu|bitoca).*(?:faz|fazer|capaz|ajud|serve|consegue|sabe fazer|pode)\w*(?: fazer)?(?: agora| ja)?$|(?:suas|tuas) (?:funcoes|habilidades|capacidades)|^(?:me )?ajud[ae](?: me)?$|^o que (?:da|posso) (?:pra |para )?(?:fazer|perguntar|pedir)/
 const PIADAS = ['Por que o Homem-Aranha é bom de informática? Porque vive na rede.', 'O que o Batman foi fazer na sorveteria? Pedir um Bat-shake.', 'Por que o Hulk não joga xadrez? Porque sempre quebra o tabuleiro na abertura.', 'Qual é o cúmulo do Flash? Chegar atrasado porque saiu cedo demais.']
 const ACOES_FALA = [
   [/(?:proxima|avanca\w*|passa\w*|vira\w*) (?:a )?pagina/, () => L.atual() ? (L.irPagina(L.depurar().n + 1), { t: 'Virando a página.' }) : { t: 'Abra uma história primeiro.' }],
@@ -129,7 +132,7 @@ function conversa(q) {
   const gp = q.match(/(?:personalidade|temperamento|jeito(?: de falar)?|voz) (?:e |tem )?(?:d[oae] |o |a )(.{3,40}?)\??$/), gq = gp && Elenco.reconhecer(gp[1]), gg = gp && Elenco.GENIOS[Elenco.genioDe(gp[1])]
   if (gg) return { t: `${gq?.nome || gp[1].replace(/(^|[ -])\p{L}/gu, x => x.toUpperCase())} tem o jeito ${gg.rot.toLowerCase()}: ${gg.desc}. Voz de ${Elenco.dublador(Elenco.escalar(gq?.nome || gp[1])).nome}. Para mudar, abra Elenco durante a leitura e toque no personagem.` }
   if (/quantos personagens|quais personagens (?:voce|o app) conhece/.test(q)) { const n = Elenco.quantos(); return { t: `Conheço ${n.principais} personagens com voz e personalidade próprias, e mais ${n.menores.toLocaleString('pt-BR')} da Marvel e da DC com voz escolhida pelo sexo e pelo lado, herói ou vilão.` } }
-  if (/^(?:o que|oque|em que|no que|como|quais|qual)\b.*(?:voce|tu|bitoca).*(?:faz|fazer|capaz|ajud|serve|consegue|sabe fazer|pode)|(?:suas|tuas) (?:funcoes|habilidades|capacidades)|^(?:me )?ajud[ae](?: me)?$|^o que (?:da|posso) (?:pra |para )?(?:fazer|perguntar|pedir)/.test(q)) return oQueFaco()
+  if (PEDE_LISTA.test(q)) return oQueFaco()
   if (/quem (?:e|eh) (?:voce|vc|tu)|seu nome|como (?:voce )?se chama/.test(q)) return { t: 'Eu sou o Bitoca, o robozinho desta estante. Estudo suas revistas, leio sobre heróis e aprendo com você.', sug: ['O que você faz?', 'Conte uma curiosidade'] }
   if (/^(?:tudo (?:bem|bom|certo)|como (?:vai|voce esta|vc esta)|beleza)/.test(q)) return { t: 'Tudo certo por aqui, antena ligada e bateria cheia. E você, qual vai ser a leitura de hoje?', sug: ['O que eu leio agora?'] }
   if (/piada|me faz rir|engracad/.test(q)) return { t: PIADAS[Math.random() * PIADAS.length | 0], sug: ['Outra piada'] }
@@ -156,6 +159,7 @@ async function decidir(texto, passo, antes) {
   if (/^(?:como|onde) .*(?:cérebro|cerebro|chave|gemini)|virar agente/i.test(cru)) return cerebroGuia()
   // ensinar uma ordem: "quando eu disser chega de papo, pause"
   if (m = cru.match(/^quando eu (?:disser|falar|pedir|mandar) ["“]?(.+?)["”]?\s*,\s*(?:você |é para |é pra |faça |faz )*(.+)$/i)) { const f = O.limpar(m[2]); if (O.eOrdem(f)) { (mem.ordens ||= {})[O.limpar(m[1])] = m[2]; await guardar(); return { t: `Aprendi. Quando você disser “${m[1]}”, eu faço: ${m[2]}.` } } }
+  if (PEDE_LISTA.test(normal(cru).replace(/[?!.]+$/, ''))) return oQueFaco()
   const sabida = mem.ordens?.[q]; if (sabida) return um(sabida)
   const l = O.partes(cru); if (!l) { const x = await O.comando(cru, q); if (x && !(x.falhou && temIA())) return comRecuo(x, cru) }
   let aviso = ''
