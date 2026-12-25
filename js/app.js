@@ -316,7 +316,7 @@ async function guiaDosFonemas() { const r = await fetch('./demo/guia-dos-fonemas
 async function fonemas() { try { const o = obras.find(o => o.casa) || await guiaDosFonemas(); fechar(); abrirObra(o) } catch (e) { recado('Não consegui abrir o guia: ' + e.message, 6000) } }
 /** Na primeira vez, o guia entra sozinho na estante de documentos. */
 async function porGuia() { if (importando || L.atual()) return setTimeout(() => porGuia().catch(() => {}), 15000); if (await banco.ler('geral', 'guiaFonemas') || obras.some(o => o.casa)) return; await guiaDosFonemas() }
-const ACOES = { repetidas: () => varrerRepetidas(), atualizar: () => novidades(), nuvem: () => nuvem(), meudrive: () => meuDrive(), personagens: () => personagens(), receber: () => DI.digitar(importar), adicionar, ajustes: () => ajustes(), dicionario: w => dicionario(typeof w === 'string' ? w : ''), fonemas: () => fonemas(), novidades: () => novidades(), ajuda: () => ajuda(), historico: () => { fechar(); if (L.atual()) L.sairLeitor(); ver = 'lendo'; desenhar() }, bitoca: () => { fechar(); B.abrirPainel() } }
+const ACOES = { repetidas: () => varrerRepetidas(), atualizar: () => novidades(), nuvem: () => nuvem(), meudrive: () => meuDrive(), personagens: () => personagens(), receber: () => DI.digitar(importar), adicionar, ajustes: () => ajustes(), dicionario: w => dicionario(typeof w === 'string' ? w : ''), fonemas: () => fonemas(), apk: () => baixarApk(), novidades: () => novidades(), ajuda: () => ajuda(), historico: () => { fechar(); if (L.atual()) L.sairLeitor(); ver = 'lendo'; desenhar() }, bitoca: () => { fechar(); B.abrirPainel() } }
 function ajuda(abrir) {
   const lista = el('div'), b = el('input', { type: 'search', id: 'guiaBusca', placeholder: 'Buscar no guia', 'aria-label': 'Buscar no guia', oninput: () => des() })
   const item = (g, aberto) => el('details', { open: aberto }, el('summary', {}, g.t, g.desde === VERSAO ? el('span', { class: 'novo' }, 'Novo') : null), g.p ? el('p', {}, g.p) : null, g.passos ? el(g.id === 'bitoca' ? 'ul' : 'ol', {}, g.passos.map(p => el('li', {}, p))) : null, g.acao ? el('button', { class: 'linha', style: 'margin-bottom:16px', onclick: () => ACOES[g.acao]() }, 'Me leva lá') : null)
@@ -337,8 +337,9 @@ const botaoNova = () => { const b = $('atualizar'); b.hidden = !AT.nova; if (AT.
 const verNova = () => navigator.onLine ? AT.procurar().then(botaoNova).catch(() => {}) : 0
 async function atualizarApp() {
   if (importando) return recado('Espere o envio terminar, ou toque em Parar, e atualize em seguida.', 6000); const b = $('atualizar'), t = b.textContent; b.disabled = true; b.textContent = 'Atualizando'
-  try { const r = await AT.aplicar(p => b.textContent = 'Atualizando ' + Math.round(p * 100) + '%'); if (r === 'apk' || r === 'pc') janela('Atualizar o VozHQ', el('p', {}, r === 'apk' ? 'Neste app de Android, a atualização vem num APK novo. Instale por cima do atual e a estante continua. O site, instalado pelo Chrome, se atualiza com um toque.' : 'Seu VozHQ.exe é de uma versão sem atualização automática. Baixe o pacote novo do Windows uma vez; os próximos chegam por este botão.')) } catch (e) { recado('Não consegui atualizar: ' + e.message, 7000) } finally { b.disabled = false; b.textContent = t }
+  try { const r = await AT.aplicar(p => b.textContent = 'Atualizando ' + Math.round(p * 100) + '%'); if (r === 'apk') baixarApk(); else if (r === 'pc') janela('Atualizar o VozHQ', el('p', {}, 'Seu VozHQ.exe é de uma versão sem atualização automática. Baixe o pacote novo do Windows uma vez; os próximos chegam por este botão.')) } catch (e) { recado('Não consegui atualizar: ' + e.message, 7000) } finally { b.disabled = false; b.textContent = t }
 }
+const baixarApk = () => janela('VozHQ para Android', el('p', {}, 'Baixe o arquivo e abra. Se o Android pedir, permita instalar deste navegador. Quem já tem o app instala por cima, e a estante continua.'), el('p', { class: 'fraco' }, 'São cerca de 250 MB: use o Wi-Fi. Funciona no Android 8 ou mais novo.'), el('div', { class: 'pe' }, el('a', { class: 'cheio', href: AT.APK }, 'Baixar o APK')))
 $('atualizar').onclick = atualizarApp
 const procurarNova = async e => { const b = e.target; b.disabled = true; try { await AT.procurar(); botaoNova(); if (AT.nova) { fechar(); atualizarApp() } else b.textContent = 'Você já tem a mais recente' } catch { b.textContent = 'Sem internet agora' } }
 const JANELAS = { nuvem, vozes, personagens, dicionario: () => dicionario(), ajustes, ajuda, novidades, compartilhar: () => P.compartilhar(janela) }
@@ -378,4 +379,4 @@ if (navigator.serviceWorker && !nativoPc && !window.crossOriginIsolated && !sess
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol) && !nativoPc && !window.VozNativa) navigator.serviceWorker.register('./sw.js?v=' + VERSAO).catch(e => console.warn('offline', e))
 verNova(); setInterval(verNova, 36e5); addEventListener('online', verNova); addEventListener('visibilitychange', () => document.hidden || verNova())
 banco.saude().then(ok => ok || semEspaco('disco', 0))
-carregarMundo(); window.vozhqPronto = true
+carregarMundo(); window.vozhqPronto = true; window.VozNativa?.abriu?.()

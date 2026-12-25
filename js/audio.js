@@ -51,19 +51,22 @@ const pedir = (m, pr = 0) => { const id = ++seq, p = new Promise((ok, no) => { e
 /** O que foi pedido antes de pular ou trocar de fala vai para o fim da fila. */
 export const esfriar = () => { for (const x of fila) if (x.pr >= 0 && x.pr < 9) x.pr = 9 }
 const apressar = (id, pr) => { const x = fila.find(x => x.id === id); if (x && pr < x.pr) x.pr = pr }
-function mandar(id, m) { try { worker().postMessage({ ...m, id, fios }) } catch (e) { religar(e.message) } }
+function mandar(id, m) { if (nativo) { saiu.set(id, performance.now()); return nativo.falar(id, JSON.stringify(m)) } try { worker().postMessage({ ...m, id, fios }) } catch (e) { religar(e.message) } }
 /** Se o motor cair, sobe outro mais leve e refaz os pedidos que ficaram no meio. */
 function religar(motivo) {
   console.warn('voz', motivo); w?.terminate(); w = null; estado.vozPronta = false; estado.falha = motivo; estado.quedas = (estado.quedas || 0) + 1; fios = Math.max(1, fios >> 1)
   const id = ocupado; ocupado = -1
   setTimeout(() => { ocupado = 0; const x = espera.get(id); if (x) { if (!x[2] || ++x[3] > 2) { espera.delete(id); x[1](Error('Falha no motor de voz: ' + motivo)) } else fila.push({ id, m: x[2], pr: -1 }) } andar() }, 700)
 }
-window.vozNativaPronta = (id, erro) => { const p = espera.get(id); espera.delete(id); if (p) erro ? p[1](Error(erro)) : p[0]() }
-async function pedirNativo(m) {
-  const id = ++seq
-  await new Promise((ok, no) => { espera.set(id, [ok, no]); nativo.falar(id, JSON.stringify(m)) })
-  const b = await (await fetch('/voz/' + id)).arrayBuffer(); estado.vozPronta = true
-  return { audio: new Float32Array(b), taxa: 44100 }
+// Android: a voz roda fora da página, mas entra na mesma fila de urgência
+const saiu = new Map()
+window.vozNativaPronta = async (id, erro) => {
+  const p = espera.get(id), t0 = saiu.get(id); saiu.delete(id); espera.delete(id); if (id === ocupado) { ocupado = 0; queueMicrotask(andar) } if (!p) return
+  if (erro) return p[1](Error(erro))
+  try {
+    const audio = new Float32Array(await (await fetch('/voz/' + id)).arrayBuffer()), taxa = 44100, custo = (performance.now() - t0) / 1000 / Math.max(.3, audio.length / taxa)
+    estado.custo = estado.custo ? estado.custo * .7 + custo * .3 : custo; estado.vozPronta = true; p[0]({ audio, taxa })
+  } catch (e) { p[1](e) }
 }
 export const aquecer = () => nativo ? Promise.resolve(nativo.aquecer()) : pedir({ aquecer: true })
 
@@ -73,12 +76,12 @@ function gravar(texto, voz, ritmoGerado, passos, canto = 1, silencio = 400, desv
   const k = [texto, voz.id, JSON.stringify(voz.mix), ritmoGerado.toFixed(2), canto.toFixed(2), silencio, desvio.toFixed(3)].join('|')
   if (cache.has(k)) { const v = cache.get(k); cache.delete(k); cache.set(k, v); apressar(v.pedido, pr); return v } // o mesmo trecho nunca é gravado duas vezes, mesmo que o capricho mude no caminho
   const m = { texto, mix: voz.mix, ritmo: ritmoGerado, passos }
-  const cru = nativo ? pedirNativo(m) : pedir(m, pr), p = cru.then(r => ({ ...r, audio: aparar(entonar(aparar(pausar(r.audio, r.taxa, silencio, pontosDe(texto))), r.taxa, canto, voz.altura, desvio)) }))
+  const cru = pedir(m, pr), p = cru.then(r => ({ ...r, audio: aparar(entonar(aparar(pausar(r.audio, r.taxa, silencio, pontosDe(texto))), r.taxa, canto, voz.altura, desvio)) }))
   p.pedido = cru.pedido; p.catch(() => cache.delete(k)); cache.set(k, p); if (cache.size > 60) cache.delete(cache.keys().next().value)
   return p
 }
 /** Fala crua, sem atuação: serve para medir a altura natural da voz (testes/ancora.cjs). */
-export const gravarNeutro = (texto, voz) => (nativo ? pedirNativo : pedir)({ texto, mix: voz.mix, ritmo: voz.ritmo, passos: 5 })
+export const gravarNeutro = (texto, voz) => pedir({ texto, mix: voz.mix, ritmo: voz.ritmo, passos: 5 })
 /**
  * Acerta os silêncios de dentro da fala. As pausas maiores são as dos pontos finais: todas ficam perto de `ponto` ms,
  * nem arrastadas nem emendadas. As outras (vírgulas, fôlego) não passam de pouco mais da metade disso.
