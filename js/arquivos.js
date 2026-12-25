@@ -4,6 +4,7 @@ export const IMG = /\.(jpe?g|png|webp|gif|bmp|avif)$/i
 export const ACEITOS = /\.(pdf|cbz|cbr|cb7|cbt|zip|rar|7z|tar|gz|tgz|bz2|xz|epub|fb2|docx|txt|md|html?|jpe?g|png|webp)$/i
 export const ext = n => (n.toLowerCase().match(/\.([a-z0-9]+)$/) || [])[1] || ''
 const natural = new Intl.Collator('pt-BR', { numeric: true, sensitivity: 'base' }).compare
+import { acharColunas } from './colunas.js'
 import { abrirZip } from './zip.js'
 let pdfjs
 async function comPdf() { if (!pdfjs) { pdfjs = await import('../vendor/pdf.min.mjs'); pdfjs.GlobalWorkerOptions.workerSrc = base + 'vendor/pdf.worker.min.mjs' } return pdfjs }
@@ -102,6 +103,8 @@ export function prosa(blocos, memo = { ult: [] }) {
     if (/^\s*[—–-]\s*\p{L}?/u.test(b.s) && /^\s*[—–-]/.test(b.s)) { let i = 0, fala = true; const r = /\s[—–]\s?|^\s*[—–-]\s*/g; let m, ini = 0; while (m = r.exec(b.s)) { if (m.index > ini) { pedacos.push({ s: b.s.slice(ini, m.index), ini, fala }); fala = !fala } ini = m.index + m[0].length; i++ } pedacos.push({ s: b.s.slice(ini), ini, fala }) }
     else if (/[“"«][^”"»]{2,}[”"»]/.test(b.s)) { const r = /[“"«]([^”"»]{2,})[”"»]/g; let m, ini = 0; while (m = r.exec(b.s)) { if (m.index > ini) pedacos.push({ s: b.s.slice(ini, m.index), ini, fala: false }); const f = /[.!?…,]$/.test(m[1]) || m[1].split(' ').length > 3; pedacos.push({ s: m[1], ini: m.index + 1, fala: f }); ini = m.index + m[0].length } if (ini < b.s.length) pedacos.push({ s: b.s.slice(ini), ini, fala: false }) }
     else return emitir(b.s, 0, 'Narrador')
+    if (!pedacos.some(p => p.fala)) return emitir(b.s, 0, 'Narrador') // aspas só de destaque: a frase segue inteira
+    for (let i = pedacos.length - 1; i > 0; i--) if (!pedacos[i].fala && !pedacos[i - 1].fala) { const a = pedacos[i - 1], z = pedacos[i]; a.s = b.s.slice(a.ini, z.ini + z.s.length); pedacos.splice(i, 1) }
     let quem = '', tom = ''
     for (const p of pedacos) if (!p.fala) { const m = p.s.match(TAG); if (m) { quem = titulo(m[2] || m[3]); tom = TOM[m[1] || m[4]] || ''; break } const v = p.s.match(new RegExp(`^\\s*(${VERBOS})(?!\\p{L})`, 'u')); if (v) tom = TOM[v[1]] || '' }
     if (!quem) quem = ult.length > 1 ? ult.at(-2) : ult.length ? 'Voz 2' : 'Voz 1' // diálogo sem marcação: alterna
@@ -115,16 +118,21 @@ const titulo = s => s.trim().replace(/\p{L}+/gu, (w, i) => /^d[aeo]s?$/i.test(w)
 /** Itens de texto do PDF → parágrafos com caixas, em ordem de leitura (entende colunas). */
 export function paragrafosPdf(itens) {
   itens = itens.filter(i => i.x1 > i.x0); if (!itens.length) return []
-  const linhas = []
-  for (const i of [...itens].sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0)) { const l = linhas.findLast(l => Math.abs(l.y1 - i.y1) < i.h * .45 && i.x0 >= l.x1 - i.h * .4 && i.x0 - l.x1 < i.h * 1.6); if (l) { l.s += (i.x0 - l.x1 > i.h * .16 && !/\s$/.test(l.s) && !/^\s/.test(i.s) ? ' ' : '') + i.s; l.x1 = Math.max(l.x1, i.x1); l.y0 = Math.min(l.y0, i.y0) } else linhas.push({ ...i }) }
-  const cruza = linhas.filter(l => l.x0 < .46 && l.x1 > .54).length, esq = linhas.filter(l => l.x1 < .53).length, dir = linhas.filter(l => l.x0 > .47).length
-  if (cruza < linhas.length * .2 && esq > 5 && dir > 5) linhas.sort((a, b) => (a.x0 > .47) - (b.x0 > .47) || a.y0 - b.y0)
+  let linhas = []
+  if (itens[0].faixa !== undefined) { for (const i of itens) { const l = linhas.at(-1); if (l && l.col === i.col && l.faixa === i.faixa && Math.abs(l.y1 - i.y1) < i.h * .45 && i.x0 >= l.x1 - i.h) { l.s += ' ' + i.s; l.x1 = i.x1; l.y1 = Math.max(l.y1, i.y1) } else linhas.push({ ...i }) } }
+  else {
+    for (const i of [...itens].sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0)) { const l = linhas.findLast(l => Math.abs(l.y1 - i.y1) < i.h * .45 && i.x0 >= l.x1 - i.h * .4 && i.x0 - l.x1 < i.h * 1.6); if (l) { if (i.x0 - l.x1 > i.h * .28) (l.vaos ||= []).push([l.x1, i.x0]); l.s += (i.x0 - l.x1 > i.h * .16 && !/\s$/.test(l.s) && !/^\s/.test(i.s) ? ' ' : '') + i.s; l.x1 = Math.max(l.x1, i.x1); l.y0 = Math.min(l.y0, i.y0) } else linhas.push({ ...i }) }
+    const c = acharColunas(linhas, 1)
+    if (c && linhas.every(l => c.linhas.some(n => n.s === l.s && n.x0 === l.x0 && n.x1 === l.x1))) linhas = c.linhas // só reordena: aqui o texto não pode ser partido
+    else { const cruza = linhas.filter(l => l.x0 < .46 && l.x1 > .54).length, esq = linhas.filter(l => l.x1 < .53).length, dir = linhas.filter(l => l.x0 > .47).length; if (cruza < linhas.length * .2 && esq > 5 && dir > 5) linhas.sort((a, b) => (a.x0 > .47) - (b.x0 > .47) || a.y0 - b.y0) }
+  }
+  for (const l of linhas) if (l.lista) l.s = l.s.replace(/^(.*?)[\s.…·,_-]*[\s.…·_](\d{1,3})\s*$/, (_, t, n) => t ? t + (/[!?]$/.test(t) ? ' ' : '. ') + 'Página ' + n + '.' : _)
   const ps = [], hs = linhas.map(l => l.h).sort((a, b) => a - b), hm = hs[hs.length >> 1]
   for (const l of linhas) {
     if (/^\s*(?:\d{1,4}|p[áa]g(?:ina)?\.? ?\d+)\s*$/i.test(l.s) && (l.y0 > .9 || l.y1 < .08)) continue
-    const p = ps.at(-1), novo = !p || l.y0 - p.y1 > l.h * .95 || l.y0 < p.y0 - .01 || Math.abs(l.h - p.h) > l.h * .22 || l.x0 - p.x0 > l.h * .9 && /[.!?…:"”]\s*$/.test(p.s) || /^\s*[—–]/.test(l.s) || l.x0 > p.x1
-    if (novo) ps.push({ s: l.s.trim(), x0: l.x0, x1: l.x1, y0: l.y0, y1: l.y1, h: l.h, grande: l.h > hm * 1.35, linhas: [[l.x0, l.y0, l.x1, l.y1, l.s.trim().length]] })
-    else { p.s = /\p{L}-$/u.test(p.s) && /^\s*\p{Ll}/u.test(l.s) ? p.s.slice(0, -1) + l.s.trim() : p.s + ' ' + l.s.trim(); p.x0 = Math.min(p.x0, l.x0); p.x1 = Math.max(p.x1, l.x1); p.y1 = l.y1; p.linhas.push([l.x0, l.y0, l.x1, l.y1, l.s.trim().length]) }
+    const p = ps.at(-1), virou = p && l.col !== undefined && (l.col !== p.col || l.faixa !== p.faixa), novo = !p || (virou ? p.larga || l.larga || p.grande || /[.!?…:"”]\s*$/.test(p.s) : l.y0 - p.y1 > l.h * (l.faixa === undefined ? .95 : .7) || l.y0 < p.y0 - .01 || Math.abs(l.h - p.h) > l.h * (l.faixa === undefined ? .22 : .6) || l.x0 - p.x0 > l.h * .9 && /[.!?…:"”]\s*$/.test(p.s) || /^\s*[—–]/.test(l.s) || l.x0 > p.x1)
+    if (novo) ps.push({ s: l.s.trim(), x0: l.x0, x1: l.x1, y0: l.y0, y1: l.y1, h: l.h, col: l.col, faixa: l.faixa, larga: l.larga, grande: l.lista || l.h > hm * (l.faixa === undefined ? 1.35 : 1.7) || !!l.larga && l.s.length < 60, linhas: [[l.x0, l.y0, l.x1, l.y1, l.s.trim().length]] })
+    else { p.s = /\p{Lu}{2}-$/u.test(p.s) && /^\s*\p{Lu}{2}/u.test(l.s) || /(?:^|[^\p{L}])(?:super|ex|vice|p[óo]s|pr[ée]|rec[ée]m|bem|mal|guarda|homem|mulher)-$/iu.test(p.s) ? p.s + l.s.trim() : /\p{L}-$/u.test(p.s) && /^\s*\p{Ll}/u.test(l.s) ? p.s.slice(0, -1) + l.s.trim() : p.s + ' ' + l.s.trim(); if (virou) { p.col = l.col; p.faixa = l.faixa; p.x0 = l.x0; p.x1 = l.x1; p.y0 = l.y0 } p.x0 = Math.min(p.x0, l.x0); p.x1 = Math.max(p.x1, l.x1); p.y1 = l.y1; p.linhas.push([l.x0, l.y0, l.x1, l.y1, l.s.trim().length]) }
   }
   return ps
 }

@@ -8,7 +8,7 @@ import * as A from './audio.js'
 import * as IA from './ia.js'
 import { abrir as abrirArquivo, prosa, paragrafosPdf } from './arquivos.js'
 
-const VERSAO_ROTEIRO = 6
+const VERSAO_ROTEIRO = 7
 let obra = null, doc = null, falas = [], quadros = [], n = 1, i = 0, tocando = false, vez = 0, aoSair = () => {}
 export const atual = () => obra
 const arte = $('arte'), folha = $('folha'), palco = $('palco'), leitor = $('leitor')
@@ -57,7 +57,7 @@ async function criarRoteiro(o, d, p, aviso, lona) {
     const itens = d.texto ? await d.texto(p).catch(() => []) : [], letras = itens.reduce((s, x) => s + x.s.length, 0)
     if (letras > 260) {
       const ps = paragrafosPdf(itens); o.memoria.prosa ||= { ult: [] }
-      falas = sentirProsa(prosa(ps.map(x => ({ t: x.grande ? 'h' : 'p', s: x.s })), o.memoria.prosa)).map(f => { const b = ps[f.bloco], tot = b.linhas.reduce((s, l) => s + l[4], 0); let c = 0; const ls = b.linhas.filter(l => { const a = c / tot * b.s.length; c += l[4]; return a < f.fim && c / tot * b.s.length > f.ini }).map(l => ({ caixa: l.slice(0, 4), n: l[4] })); const cx = junta(ls.map(l => l.caixa)); return { ...f, caixa: cx, linhas: ls, quadro: [0, Math.max(0, cx[1] - .12), 1, Math.min(1, cx[3] + .12)], livro: true } })
+      falas = prosaNaPagina(ps, o)
       return { falas, quadros: [], feito: 'texto' }
     }
     if (!lona) { lona = document.createElement('canvas'); await d.pintar(p, lona) }
@@ -69,6 +69,9 @@ async function criarRoteiro(o, d, p, aviso, lona) {
     } catch (e) { console.warn(e); recado(e.message + '. Usei o leitor offline.') }
     if (!feito) {
       const r = await pedirVisao(lona, o.manga, aviso); quadros = r.quadros
+      if (r.prosa) { const ps = paragrafosPdf(r.prosa.map(l => ({ ...l, s: T.limparProsa(l.s, l.conf) }))); for (const x of ps) { const t = x.s.replace(/[^\p{L}]/gu, ''); if (!r.lista && t.length > 40 && t.replace(/\p{Lu}/gu, '').length < t.length * .15) x.s = T.limparOCR(x.s, .98) } // texto todo em maiúsculas
+        o.memoria.prosa ||= { ult: [] }; return { falas: prosaNaPagina(ps, o).map(f => (garantirPapel(o, f), f)), quadros: [], feito: 'texto' } }
+      if (T.paginaGotica(r.baloes.map(b => b.cru))) for (const b of r.baloes) b.texto = b.cru
       const hs = r.baloes.map(b => b.altura).sort((a, b) => a - b), hm = hs[hs.length >> 1] || .01, graf = new Map(o.grafia || [])
       T.prepararPagina(r.baloes.map(b => b.texto))
       falas = r.baloes.map(b => {
@@ -76,8 +79,8 @@ async function criarRoteiro(o, d, p, aviso, lona) {
         const lc = b.linhasCaixa || [], tam = b.altura / hm, soTitulo = tam > 1.9 && b.caixa[1] < .42 && texto.length > 5 && texto.length < 90
         return { texto, conf: b.conf, caixa: b.forma.caixa && b.forma.tipo !== 'solto' ? b.forma.caixa : b.caixa, texto0: b.caixa, linhas: lc, quadro: b.quadro, noQuadro: r.quadros.length > 1 && b.forma.sat !== undefined && b.dentro, tipo: soTitulo ? 'titulo' : b.forma.tipo, sat: b.forma.sat, claro: b.forma.claro, rabicho: b.forma.rabicho, visual: b.visual, foco: b.foco, rosto: b.rosto, lado: b.lado, tracinhos: b.tracinhos, tamanho: tam }
       }).filter(f => !T.ehLixo(f.texto, f.conf) && !(f.tamanho > 2.2 && f.tipo === 'solto' && f.texto.length < 14)) // onomatopeias desenhadas
-      if (!falas.some(f => ['balao', 'nuvem', 'grito', 'legenda'].includes(f.tipo) && f.texto.split(' ').length > 3)) falas = falas.filter(f => f.conf > .9 && (f.texto.match(/[\p{L}]{3,}/gu) || []).length > 1 && (f.texto.match(/\p{L}+/gu) || []).every(w => T.conhecida(w))) // capas: só título legível
-      T.juntarPartidas(falas); D.atribuir(falas, o.memoria, extras, o.titulo + ' ' + (o.serie || '')); for (const f of falas) { delete f.rosto; delete f.tracinhos }
+      if (falas.reduce((s, f) => s + f.texto.length, 0) < 500 && !falas.some(f => ['balao', 'nuvem', 'grito', 'legenda'].includes(f.tipo) && f.texto.split(' ').length > 3)) falas = falas.filter(f => f.conf > .9 && (f.texto.match(/[\p{L}]{3,}/gu) || []).length > 1 && (f.texto.match(/\p{L}+/gu) || []).every(w => T.conhecida(w))) // capas: só título legível
+      T.juntarPartidas(falas); D.atribuir(falas, o.memoria, extras, o.titulo + ' ' + (o.serie || '')); for (const f of falas) { delete f.rosto; delete f.fora; delete f.tracinhos }
       for (const [de, para] of o.memoria.fusoes || []) if (o.elenco[de]) await trocarNome(de, para, o); o.memoria.fusoes = []; feito = 'ocr'; T.registrarNomes(falas.map(f => f.quem).filter(q => !/^(Voz \d+|Narrador)$/.test(q)))
       for (const f of falas) f.texto = T.nomear(f.texto)
       if (falas.length > 4 && falas.filter(f => f.tipo === 'solto').length > falas.length * .8 && falas.reduce((s, f) => s + f.texto.length, 0) > 900) for (const f of falas) if (f.certeza < .8) { f.quem = 'Narrador'; f.certeza = .7 } // página de prosa digitalizada
@@ -89,6 +92,8 @@ async function criarRoteiro(o, d, p, aviso, lona) {
   return { falas, quadros, feito }
 }
 const junta = bs => bs.length ? [Math.min(...bs.map(b => b[0])), Math.min(...bs.map(b => b[1])), Math.max(...bs.map(b => b[2])), Math.max(...bs.map(b => b[3]))] : [0, 0, 1, .1]
+/** Parágrafos com posição na página → falas do narrador e dos diálogos, com as linhas certas para o marca-texto. */
+function prosaNaPagina(ps, o) { return sentirProsa(prosa(ps.map(x => ({ t: x.grande ? 'h' : 'p', s: x.s })), o.memoria.prosa)).map(f => { const b = ps[f.bloco], tot = b.linhas.reduce((s, l) => s + l[4], 0); let c = 0; const ls = b.linhas.filter(l => { const a = c / tot * b.s.length; c += l[4]; return a < f.fim && c / tot * b.s.length > f.ini }).map(l => ({ caixa: l.slice(0, 4), n: l[4] })); const cx = junta(ls.map(l => l.caixa)); return { ...f, caixa: cx, linhas: ls, quadro: b.col === undefined ? [0, Math.max(0, cx[1] - .12), 1, Math.min(1, cx[3] + .12)] : [Math.max(0, cx[0] - .025), Math.max(0, cx[1] - .012), Math.min(1, cx[2] + .025), Math.min(1, cx[3] + .012)], livro: true } }) }
 function sentirProsa(fs) { let ant = null; for (const f of fs) { if (!f.emocaoFixa) Object.assign(f, (({ emocao, forca }) => ({ emocao, forca }))(D.sentir(f.texto, { narrador: f.quem === 'Narrador', anterior: ant?.quem === f.quem ? ant : null }))); f.certeza = /^Voz /.test(f.quem) ? .3 : .85; if (f.quem !== 'Narrador') ant = f } return fs }
 
 /** Só o texto da página, sem mexer no elenco (créditos e sumário). */
@@ -159,7 +164,7 @@ export async function irPagina(p, fala = 0, continuar = false) {
     const r = await roteiroDe(obra, doc, p, { aviso: s => eu === vez && !$('espera').hidden && esperar(s), lona: doc.tipo === 'texto' ? null : copiar(arte) })
     if (eu !== vez) return
     esperar(); falas = r.falas; quadros = r.quadros || []; desenharRoteiro()
-    situar(falas.length ? `${falas.length} falas · ${new Set(falas.map(f => f.quem)).size} vozes${r.feito === 'ia' ? ' · dirigido por IA' : ''}` : 'Página sem falas')
+    situar(falas.length ? `${falas.length} ${falas.length === 1 ? 'fala' : 'falas'} · ${(n => n + (n === 1 ? ' voz' : ' vozes'))(new Set(falas.map(f => f.quem)).size)}${r.feito === 'ia' ? ' · dirigido por IA' : ''}` : 'Página sem falas')
     if (falas.length) mostrar(Math.min(fala < 0 ? falas.length - 1 : fala, falas.length - 1), !continuar)
     if (continuar) rodar(); else if (falas.length) adiantar(i, 1)
     adiantarPagina(p + 1, eu)

@@ -1,4 +1,5 @@
 // VozHQ Dublagem · Estante, importação, ajustes e ajuda.
+import { ESTANTES, estanteDe, classificar } from './estantes.js'
 import { $, el, icone, recado, janela, fechar, op, guardarOp, baixar, pct, corDe } from './util.js'
 import { DUBLADORES, carregarMundo } from './elenco.js'
 import * as banco from './banco.js'
@@ -51,7 +52,7 @@ async function capaDaObra(o, d) {
     if (d.interno) C.identificar(o, C.identidade(await L.consertarAcentos(d.interno)))
     if (!o.interno) { const i = C.identidade((o.arquivo || '').replace(/\.[^.]+$/, '')); if (i && i.numero != null && (i.vol || i.leitura || i.data)) C.identificar(o, i, 'nome') }
     if (d.data && !o.pub) o.pub = { d: d.data, de: 'arquivo' }
-    o.total = d.total; o.texto = d.tipo === 'texto'; const c = document.createElement('canvas')
+    o.total = d.total; o.texto = d.tipo === 'texto'; o.classe ||= await classificar(d).catch(() => undefined); const c = document.createElement('canvas')
     if (d.tipo === 'imagem') await d.pintar(1, c, 420); else if (d.capa) { const b = await createImageBitmap(d.capa); c.width = 420; c.height = 420 * b.height / b.width; c.getContext('2d').drawImage(b, 0, 0, c.width, c.height) }
     if (c.width > 300 || d.tipo === 'imagem') await banco.salvar('capas', o.id, await new Promise(r => c.toBlob(r, 'image/jpeg', .82)))
 }
@@ -73,16 +74,39 @@ function cartao(o) {
 const fases = new Map()
 const falta = o => { const f = C.faltando(o, obras); return f.length ? (f.length > 1 ? 'faltam as partes ' : 'falta a parte ') + f.slice(0, 6).map(n => String(n).padStart(2, '0')).join(', ') : '' }
 const ORDENS = { titulo: (a, b) => natural(a.titulo, b.titulo), recente: (a, b) => (b.visto || 0) - (a.visto || 0), nova: (a, b) => (b.adicionada || 0) - (a.adicionada || 0) }
+let estante = localStorage.getItem('vozhq.estante') || ''
+const TODAS = 12 // quantos títulos cada estante mostra na visão geral
+/** PDFs que entraram antes das estantes existirem: olha por dentro, uma vez, quando ninguém está lendo. */
+let separando = false
+async function separar() {
+  if (separando) return; separando = true; let mudou = false
+  try { for (const o of [...obras]) {
+    if (o.demo || o.so || o.sumiu || o.estante || o.classe || !/\.pdf$/i.test(o.arquivo || o.caminho || '')) continue
+    while (L.atual() || importando || datando || document.hidden) await new Promise(r => setTimeout(r, 2000))
+    let d; try { d = await abrirArquivo(await arquivoDe(o)); o.classe = await classificar(d); if (obras.includes(o)) { await L.salvarObra(o); if (o.classe !== 'hq') { mudou = true; if (!L.atual()) desenhar() } } } catch (e) { console.warn('estante', o.titulo, e) } finally { d?.fechar?.() }
+  } } finally { separando = false }
+}
+const mudarEstante = k => { estante = k; localStorage.setItem('vozhq.estante', k); desenhar() }
+export const verEstante = k => { estante = k; ver = 'tudo'; $('busca').value = ''; localStorage.setItem('vozhq.estante', k); desenhar() }
 export function desenhar() {
   const q = semAcento($('busca').value.trim()), minhas = obras.filter(o => !o.demo), nomes = new Map(); for (const o of minhas) { const k = o.pasta || o.serie; if (k) nomes.set(k, (nomes.get(k) || 0) + 1) }
   if (pasta && !nomes.has(pasta)) pasta = ''
   $('fPasta').replaceChildren(el('option', { value: '' }, 'Todas as pastas'), ...[...nomes].sort((a, b) => natural(a[0], b[0])).map(([k, v]) => el('option', { value: k, selected: k === pasta }, `${k} (${v})`))); $('fOrdem').value = ordem
   document.querySelectorAll('[data-ver]').forEach(b => b.setAttribute('aria-pressed', b.dataset.ver === ver)); destacar()
   let l = obras.filter(o => (!pasta || (o.pasta || o.serie) === pasta) && (!q || semAcento([o.titulo, o.serie, o.pasta, o.ano].join(' ')).includes(q))); if (ver === 'lendo') l = l.filter(o => o.visto)
+  const conta = { '': l.length }; for (const [k] of ESTANTES) conta[k] = 0; for (const o of l) conta[estanteDe(o)]++
+  $('estantes').replaceChildren(...[['', 'Todas'], ...ESTANTES].map(([k, n]) => el('button', { 'data-estante': k, 'aria-pressed': estante === k, onclick: () => mudarEstante(k) }, n, el('small', {}, conta[k]))))
+  if (estante) l = l.filter(o => estanteDe(o) === estante)
   fases.clear(); for (const g of C.grupos(minhas)) if (g.fase) for (const o of g.obras) fases.set(o.id, [g.chave, g.fase])
   l = ver === 'lendo' ? l.sort(ORDENS.recente) : ORDENS[ordem] ? l.sort(ORDENS[ordem]) : [...C.porPublicacao(l.filter(o => !o.demo)), ...l.filter(o => o.demo)]; $('conta').textContent = minhas.length ? l.length + (l.length === 1 ? ' título' : ' títulos') : ''
   const vazio = (t, p, b) => el('div', { class: 'vazia' }, el('h2', {}, t), el('p', {}, p), b)
-  $('prateleiras').replaceChildren(l.length ? el('div', { class: 'grade' }, l.map(cartao)) : q ? vazio('Nada com esse nome', 'Tente parte do título ou o nome da pasta.') : vazio('Nenhuma leitura ainda', 'As histórias que você abrir aparecem aqui.'),
+  const porTipo = !estante && ver === 'tudo' && !q && l.some(o => !o.demo), cheias = ESTANTES.filter(([k]) => l.some(o => estanteDe(o) === k)).length
+  if (porTipo) return $('prateleiras').replaceChildren(...ESTANTES.map(([k, nome, um, varios, vazia]) => {
+    const t = l.filter(o => estanteDe(o) === k), corta = cheias > 1 && t.length > TODAS + 3
+    return el('section', { class: 'estante', 'data-tipo': k, 'aria-label': nome }, el('div', { class: 'placa' }, el('h2', {}, nome), el('span', {}, t.length ? t.length + ' ' + (t.length === 1 ? um : varios) : ''), corta ? el('button', { class: 'linha', onclick: () => { mudarEstante(k); scrollTo({ top: 0 }) } }, 'Ver todos os títulos') : null),
+      t.length ? el('div', { class: 'grade' }, (corta ? t.slice(0, TODAS) : t).map(cartao)) : el('p', { class: 'fraco' }, vazia))
+  }))
+  $('prateleiras').replaceChildren(l.length ? el('div', { class: 'grade' }, l.map(cartao)) : estante && !q && ver === 'tudo' && minhas.length ? vazio('Estante vazia', ESTANTES.find(e => e[0] === estante)[4] + ' Para trazer um título de outra estante, toque nos três pontos dele.') : q ? vazio('Nada com esse nome', 'Tente parte do título ou o nome da pasta.') : vazio('Nenhuma leitura ainda', 'As histórias que você abrir aparecem aqui.'),
     !minhas.length && ver === 'tudo' && !q ? vazio('Sua coleção entra aqui', 'Traga uma HQ, um livro ou a pasta inteira. Os arquivos ficam só neste aparelho.', el('button', { class: 'linha', onclick: adicionar }, 'Escolher arquivos')) : '')
 }
 $('fPasta').onchange = e => { pasta = e.target.value; desenhar() }; $('fOrdem').onchange = e => { ordem = e.target.value; localStorage.setItem('vozhq.ordem', ordem); desenhar() }
@@ -103,14 +127,14 @@ const topo = () => { $('aoTopo').hidden = scrollY < 250 }; addEventListener('scr
 $('aoTopo').onclick = () => scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
 $('marca').onclick = e => { e.preventDefault(); scrollTo({ top: 0, behavior: 'smooth' }) }
 function opcoes(o) {
-  const t = el('input', { type: 'text', value: o.titulo, id: 'opT' }), s = el('input', { type: 'text', value: o.serie || '', id: 'opS', list: 'series' }), an = el('input', { type: 'text', value: C.porExtenso(C.publicada(o)?.d), id: 'opA', placeholder: 'Ex.: 2001 ou julho de 2001' }), todas = el('input', { type: 'checkbox', checked: false }), fs = el('input', { type: 'text', value: C.fase(o), id: 'opF', placeholder: 'Ex.: Heróis Retornam' }), mg = el('input', { type: 'checkbox', checked: !!o.manga })
+  const t = el('input', { type: 'text', value: o.titulo, id: 'opT' }), s = el('input', { type: 'text', value: o.serie || '', id: 'opS', list: 'series' }), an = el('input', { type: 'text', value: C.porExtenso(C.publicada(o)?.d), id: 'opA', placeholder: 'Ex.: 2001 ou julho de 2001' }), todas = el('input', { type: 'checkbox', checked: false }), fs = el('input', { type: 'text', value: C.fase(o), id: 'opF', placeholder: 'Ex.: Heróis Retornam' }), mg = el('input', { type: 'checkbox', checked: !!o.manga }), es = el('select', { id: 'opE' }, ESTANTES.map(([k, n]) => el('option', { value: k, selected: k === estanteDe(o) }, n)))
   janela(o.titulo, el('div', { class: 'pe', style: 'margin:6px 0' }, el('button', { class: 'cheio', onclick: () => { fechar(); abrirObra(o, true) } }, o.visto ? 'Continuar' : 'Dublar'), el('button', { class: 'linha', onclick: () => { o.pagina = 1; o.fala = 0; o.lido = false; fechar(); abrirObra(o, true) } }, 'Reler do início')),
-    el('label', { htmlFor: 'opT' }, 'Título'), t, el('label', { htmlFor: 'opS' }, 'Série'), s, el('datalist', { id: 'series' }, [...new Set(obras.map(x => x.serie))].filter(Boolean).map(v => el('option', { value: v }))), el('label', { htmlFor: 'opA' }, 'Publicação original'), an, el('label', { htmlFor: 'opF' }, 'Fase'), fs, el('p', { class: 'fraco' }, { saga: 'Encontrada pelo nome da história.', nome: 'Ano encontrado no nome ou na pasta.', lida: 'Lida nas páginas da própria revista.', arquivo: 'Informada pelo arquivo.', pessoa: 'Informada por você.' }[C.publicada(o)?.de] || 'Ainda sem data: fica no fim da estante até ser encontrada.'), falta(o) ? el('p', {}, 'Nesta história, ' + falta(o) + '.') : null, (C.grupoDe(o, obras)?.obras.length > 1) ? el('label', { class: 'chave' }, 'Calcular as outras partes, uma por mês', todas) : null, el('label', { class: 'chave' }, 'Mangá, da direita para a esquerda', mg),
+    el('label', { htmlFor: 'opT' }, 'Título'), t, el('label', { htmlFor: 'opS' }, 'Série'), s, el('datalist', { id: 'series' }, [...new Set(obras.map(x => x.serie))].filter(Boolean).map(v => el('option', { value: v }))), el('label', { htmlFor: 'opA' }, 'Publicação original'), an, el('label', { htmlFor: 'opF' }, 'Fase'), fs, el('p', { class: 'fraco' }, { saga: 'Encontrada pelo nome da história.', nome: 'Ano encontrado no nome ou na pasta.', lida: 'Lida nas páginas da própria revista.', arquivo: 'Informada pelo arquivo.', pessoa: 'Informada por você.' }[C.publicada(o)?.de] || 'Ainda sem data: fica no fim da estante até ser encontrada.'), falta(o) ? el('p', {}, 'Nesta história, ' + falta(o) + '.') : null, (C.grupoDe(o, obras)?.obras.length > 1) ? el('label', { class: 'chave' }, 'Calcular as outras partes, uma por mês', todas) : null, el('label', { class: 'chave' }, 'Mangá, da direita para a esquerda', mg), el('label', { htmlFor: 'opE' }, 'Estante'), es,
     el('div', { class: 'pe' }, el('button', { class: 'cheio', onclick: async () => { const mudou = !!o.manga !== mg.checked; const dt = C.lerData(an.value); if (an.value.trim() && !dt) return recado('Escreva o ano ou o mês e o ano, como “julho de 2001”', 5000)
         const irmas = todas.checked && dt ? C.grupoDe(o, obras).obras.filter(x => x !== o) : [], antes = C.publicada(o)?.d || ''; if (dt !== antes) o.pub = dt ? { d: dt, de: 'pessoa' } : null
         for (const x of irmas) { x.pub = { d: C.somar(dt, C.parte(x) - C.parte(o)), de: 'pessoa' }; x.mexida = Date.now(); await L.salvarObra(x) }
         if (fs.value.trim() !== C.fase(o)) { const g = C.grupoDe(o, obras)?.obras || [o]; for (const x of g) { x.fase = fs.value.trim(); x.mexida = Date.now(); if (x !== o) await L.salvarObra(x) } } if (s.value.trim() !== (o.serie || '')) o.serieFixa = true
-        Object.assign(o, { titulo: t.value.trim() || o.titulo, serie: s.value.trim(), manga: mg.checked, mexida: Date.now() }); if (mudou) await banco.apagarFaixa('roteiros', o.id + ':'); await L.salvarObra(o); fechar(); desenhar() } }, 'Salvar'),
+        Object.assign(o, { titulo: t.value.trim() || o.titulo, serie: s.value.trim(), manga: mg.checked, mexida: Date.now() }); if (es.value !== estanteDe(o)) o.estante = es.value; if (mudou) await banco.apagarFaixa('roteiros', o.id + ':'); await L.salvarObra(o); fechar(); desenhar() } }, 'Salvar'),
       el('button', { class: 'linha', onclick: async () => { o.lido = !o.lido; o.visto ||= Date.now(); await L.salvarObra(o); fechar(); desenhar() } }, o.lido ? 'Marcar como não lida' : 'Marcar como lida'),
       o.demo ? null : el('button', { class: 'linha', onclick: () => janela('Tirar da estante?', el('p', {}, `“${o.titulo}” sai deste aparelho, com o roteiro e o elenco dela.${o.caminho ? ' O arquivo na pasta do PC não é apagado.' : ''}`), el('div', { class: 'pe' }, el('button', { class: 'cheio', onclick: () => CD.pedir(`Digite a senha para tirar “${o.titulo}” da estante.`, async () => { await remover(o); fechar(); desenhar(); recado('Tirada da estante') }) }, 'Tirar da estante'), el('button', { class: 'linha', onclick: () => opcoes(o) }, 'Voltar'))) }, 'Tirar da estante')))
 }
@@ -143,7 +167,7 @@ async function importarLote(itens) {
       try { const r = await guardar(x.nome, x.f); if (r.nova) { novas++; if (novas % 6 === 0) desenhar() } else rep.push({ nome, de: r.de.titulo, exata: r.exata, nomeCheio: x.nome, ler: x.ler || (x.f instanceof File ? () => x.f : null) }) } catch (e) { console.warn(x.nome, e); if (/quota/i.test(e.name + e.message)) { parou = 'espaco'; break } if (!await banco.saude()) { parou = 'disco'; break } ruins.push([nome, /password|senha/i.test(e.message) ? 'tem senha' : 'não consegui abrir']) }
     }
   } finally { importando = false }
-  banco.persistir(); av.textContent = ''; desenhar(); if (novas) { nuvemLogo(); setTimeout(datar, 3000) }
+  banco.persistir(); av.textContent = ''; desenhar(); if (novas) { nuvemLogo(); setTimeout(async () => { await datar(); separar() }, 3000) }
   if (parou) return semEspaco(parou, novas)
   if (!novas && !rep.length && !ruins.length) return recado('Nenhum formato conhecido nessa seleção', 5000)
   if (!rep.length && !ruins.length) return recado(pl(novas, 'história nova na estante', 'histórias novas na estante'), 5000)
@@ -305,9 +329,9 @@ window.launchQueue?.setConsumer?.(async p => { if (p.files?.length) importar(awa
 window.VozHQ = { N, B, L, A, op, importar }
 const voltou = N.receber(), saindo = !voltou && N.renovar()
 await carregar(); rede()
-await B.iniciar({ obras: () => obras, capa: capaDe, abrir: (o, p, j) => abrirObra(o, p === undefined || !p, p, j), buscar: t => { if (L.atual()) L.sairLeitor(); $('busca').value = t; desenhar() }, estudarColecao, ...ACOES })
+await B.iniciar({ obras: () => obras, capa: capaDe, abrir: (o, p, j) => abrirObra(o, p === undefined || !p, p, j), buscar: t => { if (L.atual()) L.sairLeitor(); $('busca').value = t; desenhar() }, estudarColecao, estante: k => { if (L.atual()) L.sairLeitor(); verEstante(k) }, ...ACOES })
 setTimeout(() => B.estudar(), 4000); if (nativoPc) lerPastaPc().then(() => nuvemLogo(500)); else nuvemLogo(500)
-setTimeout(datar, 6000); setInterval(() => { N.retomar(elo); rede() }, 15000)
+setTimeout(async () => { await datar(); separar() }, 6000); setInterval(() => { N.retomar(elo); rede() }, 15000)
 addEventListener('visibilitychange', () => nuvemLogo(document.hidden ? 0 : 1500)); addEventListener('online', () => nuvemLogo())
 if (voltou === 'nova') recado('Nuvem ligada. Sua estante está sendo enviada.', 6000)
 if (navigator.serviceWorker && !nativoPc && !window.crossOriginIsolated && !sessionStorage.getItem('vozhq.recarga')) navigator.serviceWorker.addEventListener('controllerchange', () => { if (L.atual() || importando) return; sessionStorage.setItem('vozhq.recarga', '1'); location.reload() })

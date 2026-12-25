@@ -10,6 +10,8 @@ export function carregarPalavras(txt) {
   posto.clear(); acentuadas.clear()
   txt.split('\n').forEach((w, i) => { posto.set(w, i); const n = semAcento(w); if (n !== w && !acentuadas.has(n)) acentuadas.set(n, w) })
 }
+/** Posição na lista de frequência; nomes próprios contam como comuns. */
+export const postoDe = w => nomes.has(w) ? 900 : posto.get(w)
 export const conhecida = w => posto.has(chave(w))
 
 // Pares em que tirar o acento muda a palavra: só o contexto decide.
@@ -111,10 +113,12 @@ const CONTEXTO = [
   [re('n[ãa]o da(?= pra| para| mais|[!?.,…]|$)'), 'não dá'], [re('de p[eé](?=[ !?.,…]|$)'), 'de pé'],
   [new RegExp('(^|[.!?…] *)esta (?=(?:feito|feita|decidido|acabado|tudo|na|no|bem|vendo|ouvindo|vindo|chegando))', 'giu'), '$1está '], [new RegExp('(^|[.!?…] *)la (?=(?:est|vem|vai|encont|vamos|em|no|na|fora|dentro|embaixo|longe))', 'giu'), '$1lá '],
   [new RegExp('(^|[.!?…] *)e (?=(?:(?:o|a) (?:incr[íi]vel )?\\p{L}+!|(?:verdade|mentira|claro|imposs[íi]vel|poss[íi]vel|melhor|hora d|culpa d|isso|sobre|tarde|cedo|preciso|uma?|muito|meu|minha|seu|sua|apenas|s[óo]|o incr[íi]vel) *))', 'giu'), '$1é '],
-  [re('NÃ[0O]|NAO|N Ã O'), 'não'], [re('voc[eê]s?|v0c[eê]'), m => /s$/i.test(m) ? 'vocês' : 'você'],
+  [re('NÃ[0O]|NAO|N Ã O'), 'não'], [/(?<!\p{L})h[áaà](?=[?!])/giu, 'hã'], [/(^|[.!?…] *)[aá]s vezes(?!\p{L}| que)/giu, '$1às vezes'], [re('irm(?= (?:foi|est[áa]|n[ãa]o|e|mais|disse|[ée]))'), 'irmã'], [re('(algu[ée]m|isso|est[ãa]o|estou|n[ãa]o sai|sai|fica[mr]?|tem|a[ií] est[áa]) ai(?=[ .!?,…]|$)'), '$1 aí'], [re('nem ai'), 'nem aí'], [re('lima(?= (?!(?:de|do|da|e|é|ou|limão|lim[ãa]o|para|com|que|foi|no|na|em)' + F + ')\\p{L}{3,})'), 'uma'], [re('gue'), 'que'], [re('ble(?= (?:e|é|n[ãa]o|est|vai|tem|disse|foi))'), 'ele'], [re('o que ?o que'), 'o que… o que'],
+  [new RegExp('(^|[.!?…] *)[áàaâ] (?=(?:muito tempo|s[ée]culos|anos|dias|meses|semanas|algo|algu[ée]m|quanto tempo)' + F + ')', 'giu'), '$1há '], [re('(que \\p{L}{3,}) e (esta|isso|este|esse|essa|aquilo)(?=[?!])'), '$1 é $2'],
+  [new RegExp('(^|[.!?…] *)(bem|m[ãa]e|pai|ah|oh|ei|senhor|filho|querida?)\\. (?=\\p{L})', 'giu'), '$1$2, '], [re('voc[eê]s?|v0c[eê]'), m => /s$/i.test(m) ? 'vocês' : 'você'],
   [re('esta(?= (?:\\p{L}+(?:ando|endo|indo|ondo)|acabado|aqui|ali|lá|bem|mal|certo|certa|errado|louco|louca|morto|morta|vivo|viva|pronto|pronta|tudo|na hora|em perigo|com|de volta|preso|presa|livre|ferido|ferida|quase|sempre|chegando|muito|t[ãa]o|mais|no|na|em|ficando))'), 'está'],
   [new RegExp(P + '(ele|ela|voc[êe]|isso|isto|aquilo|quem|onde|como|que|n[ãa]o|tudo|j[áa]|ainda|algo|ningu[ée]m|algu[ée]m) esta' + F + '(?! (?:noite|manh[ãa]|tarde|hist[óo]ria|cidade|vez|casa|gente|coisa|menina|mulher|semana))', 'giu'), '$1 está'],
-  [new RegExp(P + '(ele|ela|isso|isto|aquilo|qual|quem|onde|que|n[ãa]o|tudo|voc[êe]|j[áa]|agora|aqui|este|esse|esta|essa|assunto|base|nome|ou) e (?=(?:o|a|os|as|um|uma|muito|mais|t[ãa]o|meu|minha|seu|sua|verdade|mentira|claro|certo|imposs[íi]vel|poss[íi]vel|s[ée]rio|apenas|s[óo]|no|na|do|da|de|para|por|que|isso|assim)' + F + ')', 'giu'), '$1 é '],
+  [new RegExp(P + '(ele|ela|isso|isto|aquilo|qual|quem|onde|que|n[ãa]o|tudo|voc[êe]|j[áa]|agora|aqui|este|esse|esta|essa|assunto|base|nome|ou) e (?=(?:o|a|os|as|um|uma|muito|mais|t[ãa]o|meu|minha|seu|sua|verdade|mentira|claro|certo|imposs[íi]vel|poss[íi]vel|s[ée]rio|apenas|s[óo]|no|na|do|da|de|para|por|que|isso|assim)' + F + ')(?!(?:\\p{L}+ ){1,4}(?:s[ãa]o|est[ãa]o|v[ãa]o|vamos|foram|podem|devem|t[êe]m|v[êe]m|eram|estavam|ser[ãa]o|juntos)' + F + ')', 'giu'), '$1 é '],
   [new RegExp('(^|[.!?…] *)E (?=(?:verdade|mentira|claro|imposs[íi]vel|poss[íi]vel|melhor|hora|isso|sobre|tarde|cedo|preciso|uma|um|muito|meu|minha|seu|sua|apenas|s[óo]) *)', 'gu'), '$1É '],
   [re('(\\p{L}+) la(?=[.!?,…]|$)'), '$1 lá'], [re('at[ée] la'), 'até lá'], [re('(?:de|por|para|pra) la(?=[ .!?,…]|$)'), m => m.replace(/la$/i, 'lá')],
   [re('s6|so(?= (?:um|uma|eu|ele|ela|voc[êe]|isso|falta|quero|pode|posso|mais|assim|depois|agora|precisa|preciso|temos|h[áa]|n[ãa]o))'), 'só'],
@@ -139,7 +143,9 @@ function nomeRegex() {
 /** Texto cru da OCR → frase limpa em português, com maiúsculas só onde devem estar. */
 export function limparOCR(cru, conf = 1) {
   let s = String(cru).normalize('NFC').replace(/[“”«»]/g, '"').replace(/[‘’´`]/g, "'").replace(/[—–]/g, '-').replace(/…/g, '...')
+  s = s.replace(/(?<=\p{Lu}{2})1(?=-|\p{Lu})/gu, 'I')
   // Hifenização no fim da linha
+  s = s.replace(/(\p{L}{2,})[-–] +(?=\p{L}{2,})/gu, (m, a) => posto.has(a.toLowerCase()) ? m : a + '-\n')
   s = s.replace(/(\p{L}+)-[ ]*\n[ ]*(\p{L}+)/gu, (m, a, b) => {
     const j = (a + b).toLowerCase(), h = (a + '-' + b).toLowerCase()
     if (nomes.has(h) || posto.has(h)) return a + '-' + b
@@ -149,8 +155,11 @@ export function limparOCR(cru, conf = 1) {
   // Pontuação que a OCR solta
   s = s.replace(/ +([,.;:!?])/g, '$1').replace(/([,;:!?])(?=\p{L})/gu, '$1 ').replace(/(\p{L}{2,})\.(?=\p{Lu}\p{L}{2,})/gu, '$1. ').replace(/^\.{1,3}(?=\p{L})/u, '...')
     .replace(/(\p{L})[|\/](?=$|\s)/gu, '$1!').replace(/^[-–|*_~^.,; ]+(?=\p{L})/u, m => m.includes('...') ? '...' : '').replace(/(?<=\p{L})1(?=[ .,!?]|$)/gu, '!').replace(/!{2,}/g, '!').replace(/\?{2,}/g, '?')
+  s = s.replace(/^OMO(?= )/u, 'COMO')
   s = s.replace(/^C(?=[MNRSVTFPBD]\p{Lu}{2,})/u, m => { const w = s.match(/^\p{L}+/u)[0].toLowerCase(), k = w.slice(1); return !posto.has(w) && !nomes.has(w) && (posto.has(k) || acentuadas.has(semAcento(k))) ? '' : m })
     .replace(/(\.\.\.|\p{L}) ?7$/u, (m, a) => a + '?').replace(/(^|[ (])0(?= \p{L})/gu, '$1O').replace(/(?<=\p{L}) [#&%\/|](?= \p{L})/gu, m => /[&%]/.test(m) ? m : ' É')
+  s = s.replace(/(\p{L})\.(?=É(?!\p{L}))/gu, '$1. ').replace(/(?<!\p{L})É(\p{L}{2,})/gu, (m, a) => !posto.has(m.toLowerCase()) && posto.get(a.toLowerCase()) < 6000 ? 'É ' + a : m)
+  s = s.replace(/¿ ?(?=\p{L})/gu, 'É ').replace(/[¿¡]/g, '')
   provaU = provaPagina || temU(s)
   s = s.replace(/(?<=(?<!\p{L})(?:QU[EF]|QUEM|ONDE|QUAL|ISSO|ISTO|ELE|ELA|VOC[ÊE]|N[ÃA]O|AQUI|TUDO|ESSE|ESSA|ESTE|ESTA) )[&%](?= )|(?:^|(?<=[.!?] ))[&%](?= \p{L})|(?<= )[&%](?= (?:ISSO|UMA?|MUITO|MEU|MINHA|HORA|TARDE|O QUE)(?!\p{L}))/giu, 'É')
   s = desfazerGotico(s)
@@ -182,6 +191,27 @@ function desfazerGotico(s) {
   const ws = s.toLowerCase().match(/\p{L}+/gu) || [], prova = ws.filter(w => w.length > 3 && !acentuadas.has(semAcento(w)) && !posto.has(w) && !nomes.has(w) && trocar(w)).length
   if (!prova) return s
   return s.replace(/\p{L}+/gu, w => { const k = w.toLowerCase(), t = trocar(k); if (!t || acentuadas.has(semAcento(k)) && !posto.has(k)) return w; const r = nomes.has(k) ? 50 : posto.get(k) ?? 1e9; return t[1] * 8 < r ? (w === k ? t[0] : t[0].toUpperCase()) : w })
+}
+const SUFIXO = /(?:[aei]mos|[ai]d[ao]s?|os[ao]s?|mente|[çs][ãa]o|[çs][õo]es|[aei]ndo|[aei]r|[aei]ram|eza|ável|ível|ência|ância|ismo|ista|inhos?|inhas?)$/
+/** Palavras que a justificação colou: "notequeapalavra" → note que a palavra. */
+export function descosturar(w) {
+  const k = w.toLowerCase(), n = k.length; if (n < 7 || posto.has(k) || nomes.has(k)) return w
+  const m = Array(n + 1).fill(null); m[0] = [0, 0]
+  for (let i = 0; i < n; i++) if (m[i]) for (let j = i + 1; j <= Math.min(n, i + 18); j++) { const p = k.slice(i, j), r = j - i === 1 ? 'aeoéà'.includes(p) ? 40 : undefined : nomes.has(p) ? 3000 : posto.get(p) ?? (j - i > 6 && j - i < 15 && SUFIXO.test(p) ? 1.6e5 : undefined); if (r === undefined || r > (j - i < 4 ? 900 : 1.7e5)) continue; const c = m[i][0] + Math.log10(r + 10) + 1.1; if (!m[j] || c < m[j][0]) m[j] = [c, i] }
+  if (!m[n]) return w; const ps = []; for (let j = n; j; j = m[j][1]) ps.unshift(w.slice(m[j][1], j)); return ps.length > 1 && n / ps.length >= 2.6 ? ps.join(' ') : w
+}
+/** Texto corrido digitalizado: conserta só o que está errado e respeita maiúsculas. */
+export function limparProsa(s, conf = 1) {
+  s = s.normalize('NFC').replace(/[“”«»]/g, '"').replace(/[‘’´`]/g, "'").replace(/\s+/g, ' ').trim()
+  if (/^(?:\p{L}{1,2} ){3,}\p{L}{1,2}$/u.test(s)) { const j = s.replace(/ /g, ''); s = descosturar(j) } // título espaçado: I N T R O
+  s = s.replace(/(^| )0(?=\p{Ll}{3})/gu, '$1o ').replace(/([,;:!?])(?=\p{L})/gu, '$1 ').replace(/(\p{Ll}{2,})\.(?=\p{Lu})/gu, '$1. ').replace(/ +([,.;:!?])/g, '$1')
+  s = s.replace(/\p{L}+/gu, w => { const k = w.toLowerCase(); if (w.length < 3 || posto.has(k) || nomes.has(k)) return w; const d = descosturar(w); if (d !== w) return d; if (conf > .9 && (/^\p{Lu}\p{Ll}/u.test(w) || w.length > 6 && SUFIXO.test(k))) return w; const c = corrigirPalavra(w, conf); return w === w.toUpperCase() ? c.toUpperCase() : w[0] !== w[0].toLowerCase() ? c[0].toUpperCase() + c.slice(1) : c })
+  return s.replace(/\.{3,}/g, '…')
+}
+/** Letra medieval (T com cara de C) numa página: as trocas do dicionário atrapalham, vale a leitura crua. */
+export function paginaGotica(ts) {
+  let n = 0; for (const t of ts) if (t) for (const w of t.toLowerCase().match(/\p{L}{4,}/gu) || []) if (w.includes('c') && !posto.has(w) && !nomes.has(w) && !acentuadas.has(semAcento(w))) for (let i = 0; i < w.length; i++) if (w[i] === 'c' && posto.get(w.slice(0, i) + 't' + w.slice(i + 1)) < 30000) { n++; break }
+  return n > 2
 }
 /** Descarta lixo: números de página, URLs, marcas de scan, rabiscos. */
 export function ehLixo(t, conf = 1) {

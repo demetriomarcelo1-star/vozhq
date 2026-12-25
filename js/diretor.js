@@ -118,6 +118,8 @@ export function vocativo(t, extras = []) {
   return out
 }
 export function apresentacao(t, extras = []) {
+  const rad = t.match(/(?:^|[.!?…,] *)(?:aqui (?:é |fala )?(?:o |a )?)?(\p{L}[\p{L} -]{2,24}) (?:desligando|falando|na escuta|na linha)(?=[.!…]|$)/iu) // rádio: "Vespa desligando"
+  if (rad) { const n = acharNome(rad[1]) || extras.find(x => chave(x) === chave(rad[1])); if (n) return n }
   const m = t.match(/(?:^|[.!?…,]\s*)(?:eu sou|sou eu,|aqui (?:é|fala)|meu nome é|pode me chamar de|me chamo)\s+(?:o |a )?([^,.!?…]{2,30})/iu)
   if (m) { const n = acharNome(m[1]) || reconhecer(m[1].trim())?.nome || extras.find(x => chave(x) === chave(m[1].trim())); if (n) return n; if (/^\p{Lu}\p{L}+(?: \p{Lu}\p{L}+)?$/u.test(m[1].trim())) return m[1].trim(); const tt = m[1].trim().match(/^(?:(?:bar[ãa]o|baronesa|doutora?|dr|dra|capit[ãa]o?|rei|rainha|pr[íi]ncipe|princesa|professora?|coronel|general|sargento|lorde|lady|conde|condessa|mestre|madame|senhora?|homem|mulher|garot[oa]) \p{L}{3,}(?:-\p{L}+)?)$/iu); if (tt) return maius(tt[0]); if (/meu nome|me chamo|chamar de/i.test(m[0]) && /^\p{L}{3,}(?: \p{L}{3,})?$/u.test(m[1].trim())) return maius(m[1].trim()) }
   if (/(?:^|[.!…] ?)hulk (?:esmaga|quer|odeia|vai|n[ãa]o|é o)(?!\p{L})/iu.test(t)) return 'Hulk'
@@ -129,6 +131,7 @@ export function apresentacao(t, extras = []) {
   return ''
 }
 
+const TERCEIRA = new Set(['Hulk', 'Doutor Destino', 'Thor', 'Namor', 'Groot', 'Coisa', 'Bizarro']) // falam de si pelo nome
 /**
  * Atribui personagens às falas de uma página.
  * memoria = { rostos:[{nome, v:[16], n}], proximo } — aprende com correções e com textos seguros.
@@ -151,7 +154,7 @@ const brutal = n => /monstro|rocha|titan|abismo/.test(dublador(reconhecer(n)?.vo
 /** Cruza o que a arte mostra com quem já foi citado: devolve { nome, p }. */
 function olharRosto(f, cita, alheios) {
   if (!f.rosto?.sim || f.rosto.vazio > .35) return null
-  const fora = new Set([...(f.chama || []), ...citados(f.texto), ...(f.tipo === 'nuvem' ? alheios : [])]), s = Object.entries(f.rosto.sim).filter(([n]) => { const r = f.rosto.mulher, v = n[0] !== '~' && reconhecer(n); if (!v || r === undefined) return true; const g = dublador(v.voz).genero; return !(g === 'f' && r < .12 || g === 'm' && r > .8 && !/monstro|rocha/.test(dublador(v.voz).efeito)) }), soft = l => { const m = Math.max(...l.map(x => x[1])), e = l.map(x => [x[0], Math.exp(100 * (x[1] - m))]), t = e.reduce((a, x) => a + x[1], 0); return e.map(x => [x[0], x[1] / t]).sort((a, b) => b[1] - a[1]) }
+  const fora = new Set([...(f.chama || []), ...citados(f.texto), ...(f.fora || []), ...(f.tipo === 'nuvem' ? alheios : [])]), s = Object.entries(f.rosto.sim).filter(([n]) => { const r = f.rosto.mulher, v = n[0] !== '~' && reconhecer(n); if (!v || r === undefined) return true; const g = dublador(v.voz).genero; return !(g === 'f' && r < .12 || g === 'm' && r > .8 && !/monstro|rocha/.test(dublador(v.voz).efeito)) }), soft = l => { const m = Math.max(...l.map(x => x[1])), e = l.map(x => [x[0], Math.exp(100 * (x[1] - m))]), t = e.reduce((a, x) => a + x[1], 0); return e.map(x => [x[0], x[1] / t]).sort((a, b) => b[1] - a[1]) }
   const pavor = ESPANTO.test(f.texto), serve = n => !(pavor && brutal(n))
   const perto = soft(s.filter(x => x[0][0] === '~' || cita.has(x[0]) && !fora.has(x[0])))[0], longe = soft(s)[0]
   if (perto[0][0] !== '~' && serve(perto[0]) && perto[1] > (MARCANTES.has(perto[0]) || /Homem de Ferro|Loki|Homem-Formiga|Mulher Invisível/.test(perto[0]) ? .5 : .74)) return { nome: perto[0], p: perto[1] }
@@ -200,6 +203,7 @@ export function atribuir(falas, memoria, extras = [], titulo = '') {
   memoria.chamados ||= {}
   for (const f of falas) if (!f.narra) for (const m of f.texto.matchAll(/(?:^|[.!?…,] *)(\p{L}{4,14})(?=,|[!?.…]*$)/gu)) { const w = m[1]; if (conhecida(w) || acharNome(w) || (f.conf ?? 1) < .93) continue; const n = maius(w); memoria.chamados[n] = (memoria.chamados[n] || 0) + 1 }
   extras = [...extras, ...Object.keys(memoria.chamados).filter(n => memoria.chamados[n] > 1)]
+  for (const f of falas) if (f.narra && f.tipo === 'solto' && /\p{L}+ (?:desligando|na escuta)[.!…]?$/iu.test(f.texto)) { f.narra = false; f.tipo = 'balao' }
   for (const f of falas) if (!f.narra && !f.travado) {
     f.quem = apresentacao(f.texto, extras); f.certeza = f.quem ? .95 : 0; f.chama = vocativo(f.texto, extras); f.genero = generoDoTexto(f.texto)
     if (f.quem) f.chama = f.chama.filter(n => n !== f.quem)
@@ -207,7 +211,20 @@ export function atribuir(falas, memoria, extras = [], titulo = '') {
   // 2b. quem aparece na arte, no ponto para onde o balão aponta
   const cita = new Set(memoria.cita ||= []); for (const t of [titulo, ...falas.map(f => f.texto)]) for (const n of citados(t)) cita.add(n)
   for (const e of extras) { const n = reconhecer(e)?.nome; if (n) cita.add(n) }
+  // "Capitão!" sozinho pode ser qualquer oficial: só é o América se a história falar dele
+  memoria.america ||= [titulo, ...falas.map(f => f.texto)].some(t => /capit[ãa]o américa|capit[ãa]o america|steve rogers|vingadores|sentinela da liberdade/iu.test(t))
+  if (!memoria.america) { cita.delete('Capitão América'); for (const f of falas) if (f.chama) f.chama = f.chama.filter(n => n !== 'Capitão América') }
   for (const [a, b] of DUPLAS) { if (cita.has(b)) cita.add(a) }
+  // quem diz "o Dr. Banner" ou "você era o Banner" não é o Banner
+  for (const f of falas) if (!f.narra && !f.travado) {
+    f.fora = new Set()
+    for (const m of f.texto.matchAll(/(?<!\p{L})(voc[êe] (?:[ée]|era|foi) (?:mesmo )?o|voc[êe] (?:[ée]|era|foi) (?:mesmo )?a|era o|era a|o|a|do|da|ao|no|na|pelo|pela|como|com o|contra) (?:dr\.? |dra\.? |doutora? |senhora? |madame )?(\p{Lu}[\p{L}-]+(?: \p{Lu}[\p{L}-]+)?)/gu)) {
+      if (/(?:sou|chamo|chamam|chamem|nome [ée]) (?:de )?$/iu.test(f.texto.slice(0, m.index))) continue
+      const com = /voc[êe]/iu.test(m[1]) || /^era/iu.test(m[1]) && /voc[êe]/iu.test(f.texto.slice(0, m.index))
+      for (const n of citados(m[2])) if (!TERCEIRA.has(n) || com) { f.fora.add(n); if (com) for (const p of DUPLAS) if (p.includes(n)) p.forEach(x => f.fora.add(x)) }
+    }
+    if (f.quem && f.certeza >= .93) f.fora.delete(f.quem)
+  }
   memoria.cita = [...cita]
   const alheios = new Set(); for (const f of falas) if (f.tipo === 'nuvem' && !f.narra) for (const m of f.texto.matchAll(/(?<!\p{L})(?:o|a|do|da|ao|no|na|pelo|pela|como|contra|derrotar) (?:dr\.? |doutor |senhor )?(\p{Lu}[\p{L}-]+(?: \p{Lu}[\p{L}-]+)?)/giu)) for (const n of citados(m[1])) alheios.add(n) // quem pensa não fala de si em terceira pessoa
   for (const f of falas) if (!f.narra && !f.travado) { f.visto = olharRosto(f, cita, alheios); if (f.visto && !f.quem && f.visto.p > (f.tipo === 'nuvem' ? .85 : .7)) { f.quem = f.visto.nome; f.certeza = .55 + .35 * f.visto.p } }
@@ -226,6 +243,7 @@ export function atribuir(falas, memoria, extras = [], titulo = '') {
       const g = falas[i + d]
       if (!g || g.narra || g.travado || g.tipo === 'nuvem' || g.quem && !(g.visto?.nome === g.quem && g.certeza < .87 && g.quem !== f.chama[0]) || String(g.quadro) !== String(f.quadro)) continue
       const alvo = f.chama[0]
+      if (g.fora?.has(alvo)) continue
       if (!g.chama?.includes(alvo) && (g.chama?.length || d === -1 || !usados.has(g))) { g.quem = alvo; g.certeza = g.chama?.length ? .8 : .62; usados.set(g, 1); f.deu = true; break }
     }
   })
@@ -277,7 +295,7 @@ export function atribuir(falas, memoria, extras = [], titulo = '') {
   memoria.pensador = falas.some(f => f.tipo === 'nuvem' && !f.narra) ? dono : ''
   // 4. memória visual do figurino
   for (const f of falas) if (!f.narra && !f.travado && f.visual) {
-    const banidos = new Set(f.chama || []); for (const g of falas) if (g !== f && g.quem && !g.narra && String(g.quadro) === String(f.quadro) && longe(f, g)) banidos.add(g.quem)
+    const banidos = new Set([...f.chama || [], ...f.fora || []]); for (const g of falas) if (g !== f && g.quem && !g.narra && String(g.quadro) === String(f.quadro) && longe(f, g)) banidos.add(g.quem)
     const sx = f.rosto?.vazio < .35 && Math.abs(f.rosto.mulher - .5) > .4 ? f.rosto.mulher > .5 ? 'f' : 'm' : '', combina = n => { const c = reconhecer(n), q = c ? dublador(c.voz).genero : perfilDe(memoria, n)?.certo && perfilDe(memoria, n).genero; return !sx || !q || q === sx }
     let m = null, s = 0; const pavor = ESPANTO.test(f.texto)
     for (const r of memoria.rostos) { if (banidos.has(r.nome) || pavor && brutal(r.nome) || !combina(r.nome)) continue; const x = parecidos(r, f) + Math.min(.05, r.n * .008); if (x > s) { s = x; m = r } }

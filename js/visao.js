@@ -1,4 +1,5 @@
 // VozHQ · Visão: encontra quadros, balões, texto, rabichos e a "assinatura" visual de quem fala.
+import { acharColunas } from './colunas.js'
 // Código puro (sem DOM): roda no navegador, no worker e no Node dos testes.
 
 const limite = (v, a, b) => v < a ? a : v > b ? b : v
@@ -81,10 +82,45 @@ export function caixasDeLinha(prob, w, h, W, H) {
   return out
 }
 
+const nu = w => w.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+/** A segunda leitura pode cortar o acento do topo ("É" → "E"): vale o acento que a primeira viu. */
+const comAcentos = (novo, antes) => { const a = novo.split(' '), b = antes.split(' '); return a.length !== b.length ? novo : a.map((w, i) => w !== b[i] && w === nu(b[i]) ? b[i] : w).join(' ') }
+/** Balões encostados: o detector junta a linha de um com a do outro. O contorno que passa entre as letras, de cima a baixo, mostra onde partir. */
+export function separarBaloes(linhas, img) {
+  const { width: W, height: H, data } = img, out = []
+  for (const l of linhas) {
+    const h = l.y1 - l.y0, xa = Math.max(0, l.x0 | 0), xb = Math.min(W - 1, l.x1 | 0), n = xb - xa + 1
+    if (n < h * 3 || h < 8 || Math.abs(l.incl || 0) > .05) { out.push(l); continue }
+    const ya = Math.max(0, l.y0 - h * .22 | 0), yb = Math.min(H - 1, l.y1 + h * .22 | 0), am = []
+    for (let x = xa; x <= xb; x += 3) for (const f of [.3, .5, .7]) am.push(luz(data, ((l.y0 + h * f | 0) * W + x) * 4))
+    am.sort((a, b) => a - b); const papel = am[am.length * .75 | 0]; if (papel < 170) { out.push(l); continue }
+    // caminho de tinta contínuo do alto ao pé da linha, guardando de onde saiu
+    let vai = new Int32Array(n).fill(-1); const tinta = (x, y) => luz(data, (y * W + x) * 4) < papel - 95
+    for (let i = 0; i < n; i++) if (tinta(xa + i, ya)) vai[i] = i
+    for (let y = ya + 1; y <= yb; y++) { const v = new Int32Array(n).fill(-1); for (let i = 0; i < n; i++) if (tinta(xa + i, y)) for (const d of [0, -1, 1, -2, 2]) if (vai[i + d] >= 0) { v[i] = vai[i + d]; break } vai = v }
+    const cs = []; for (let i = 0; i < n; i++) if (vai[i] >= 0) { const a = xa + vai[i], b = xa + i; if (Math.abs(a - b) < h * 1.1 && Math.min(a, b) > l.x0 + h * .9 && Math.max(a, b) < l.x1 - h * .9) { const u = cs.at(-1); if (u && b - u[1] < h * .4) { u[1] = b; u[0] = Math.min(u[0], a) } else cs.push([Math.min(a, b), Math.max(a, b)]) } }
+    let r = l; for (const [a, b] of cs) if (b - a < h * 1.2) { out.push({ ...r, x1: a - 1 }); r = { ...r, x0: b + 2 } }
+    out.push(r)
+  }
+  return out
+}
+export function medirVaos(linhas, img) {
+  const { width: W, height: H } = img
+  if (linhas.length >= 12) for (const l of linhas) { // espaços sem tinta dentro da linha: é por eles que se acham as colunas
+    const lh = l.y1 - l.y0, ya = Math.max(0, l.y0 + lh * .2 | 0), yb = Math.min(H - 1, l.y1 - lh * .2 | 0), xa = Math.max(0, l.x0 | 0), xb = Math.min(W - 1, l.x1 | 0), am = []
+    for (let x = xa; x <= xb; x += 3) am.push(luz(img.data, (((ya + yb) >> 1) * W + x) * 4))
+    am.sort((a, b) => a - b); const papel = am[am.length * .7 | 0] || 255; l.vaos = []
+    for (let x = xa, a = -1; x <= xb + 1; x++) {
+      let limpo = x <= xb; for (let y = ya; limpo && y <= yb; y++) if (luz(img.data, (y * W + x) * 4) < papel - 60) limpo = false
+      if (limpo && a < 0) a = x; if (!limpo && a >= 0) { if (x - a > lh * .28) l.vaos.push([a, x - 1]); a = -1 }
+    }
+  }
+}
+
 /** Recorta uma linha (corrigindo inclinação) e prepara para o reconhecedor (altura 48). */
 export function tensorLinha(img, c, alt = 48) {
   const w = c.x1 - c.x0, hCheia = c.y1 - c.y0, sobe = Math.abs(c.incl || 0) * w, h = Math.max(4, hCheia - sobe * .92)
-  const W = limite(Math.round(w / h * alt), 16, 1600), t = new Float32Array(3 * alt * W), n = alt * W
+  const W = limite(Math.round(w / h * alt * (c.larga || 1)), 16, 1600), t = new Float32Array(3 * alt * W), n = alt * W
   const cx = (c.x0 + c.x1) / 2, cy = (c.y0 + c.y1) / 2, { data, width, height } = img
   const sx = w / W, sy = h / alt, am = Math.max(1, Math.round(Math.min(sx, sy)))
   for (let y = 0; y < alt; y++) for (let x = 0; x < W; x++) {
@@ -123,6 +159,59 @@ export function decodificar(dados, T, C, alf) {
   return { texto: s, conf: n ? soma / n : 0, letras: conf }
 }
 
+/**
+ * Lê com as segundas opções na mão: cada letra guarda as alternativas que a rede considerou, e o dicionário desempata.
+ * posto(w) → posição da palavra na lista de frequência (undefined se não existe).
+ */
+const FECHA = new Set([...'!?.,…']), PESO = 1, RARA = 15000, PONTO = .05, PINGO = +(globalThis.process?.env.PINGO || .15), LIMITE = +(globalThis.process?.env.LIMITE || 6.5)
+export function lerComPalavras(dados, T, C, alf, posto) {
+  const P = [] // {c, p, alt: Map, vao}
+  let ant = 0, run = null
+  const novo = (vao) => ({ vao, c: '', p: 0, zero: 1, alt: new Map() }), fecha = () => { if (run && (run.c || run.alt.size)) P.push(run); run = null }
+  for (let t = 0; t < T; t++) {
+    const o = t * C; let mi = 0, mv = dados[o]; for (const i of alf.usar) if (dados[o + i] > mv) { mv = dados[o + i]; mi = i }
+    if (mi !== ant || !run) { fecha(); run = novo(!mi); if (mi) run.c = alf.lista[mi] }
+    if (mi) run.p = Math.max(run.p, mv); run.zero = Math.min(run.zero, dados[o])
+    for (const i of alf.usar) if (dados[o + i] > .004) { const c = alf.lista[i]; if (dados[o + i] > (run.alt.get(c) || 0)) run.alt.set(c, dados[o + i]) }
+    ant = mi
+  }
+  fecha()
+  // o rastro da letra vizinha não é letra nova
+  P.forEach((x, i) => { if (!x.vao) return; for (const v of [P[i - 1], P[i + 1]]) if (v?.c) { x.alt.delete(v.c); for (const [c, p] of v.alt) if (p > .02 && x.alt.get(c) < .3) x.alt.delete(c) } for (const [c, p] of x.alt) if (p < .03) x.alt.delete(c) })
+  const pal = [[]]; for (const x of P) { if (x.c === ' ') pal.push([x], []); else pal.at(-1).push(x) }
+  let soma = 0, n = 0, ruins = 0, letras = [], s = ''
+  const existe = w => w && posto(w.toLowerCase()) !== undefined, nota = w => { const r = posto(w.toLowerCase()); return r === undefined ? -9 : -Math.log10(r + 30) * PESO }
+  for (const g of pal) {
+    if (g[0]?.c === ' ') { s += ' '; continue }
+    let base = g.filter(x => x.c), txt = base.map(x => x.c).join('')
+    for (const x of base) { soma += x.p; n++; letras.push(x.p) }
+    const nucleo = t => t.replace(/^[^\p{L}]+|[^\p{L}]+$/gu, ''), w = nucleo(txt)
+    const fI = txt.match(/^(.*\p{L})I([!?]*)$/u), semI = fI && nucleo(fI[1]).toLowerCase()
+    if (fI && semI.length > 1 && (posto(w.toLowerCase()) > 45000 && posto(semI) < 3000)) txt = fI[1] + '!'
+    else if (w.length > 1 && /^[\p{L}-]+$/u.test(w) && (!w.split('-').every(existe) && !existe(w) || w.length < 6 && posto(w.toLowerCase()) > RARA)) {
+      // exclamação lida como I, l, J ou 1
+      const m = txt.match(/^(.*\p{L})([IlJ|])([."”]*)$/u), sem = m && nucleo(m[1]), verbo = m?.[2] === 'I' && /e$/i.test(sem) && existe(sem.slice(0, -1) + 'ar') // odiei, larguei
+      if (verbo || /^[\p{L}]{2,}EI[!?.]*$/u.test(txt) && existe(w.slice(0, -2).replace(/gu$/i, 'g').replace(/qu$/i, 'c') + 'ar') || /^E{1,3}I[!?.]*$/.test(txt)); // passado em -ei: está certo
+      else if (m && sem.length > 1 && (existe(sem) || sem.split('-').every(existe))) txt = m[1] + '!' + m[3].replace(/^!/, '')
+      else { // até três trocas, só entre o que a rede viu
+        let feixe = [['', 0, 0]]; const rara = existe(w)
+        for (const x of g) {
+          const op = x.vao ? [['', 0, 0], ...(rara ? [] : [...x.alt]).filter(([, p]) => p > .1).map(([c, p]) => [c, Math.log(p) - .3, 1])] : [[x.c, 0, 0], ...[...x.alt].filter(([c, p]) => c !== x.c && c !== ' ' && p > (rara ? .03 : .004)).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([c, p]) => [c, Math.log(p / x.p), 1]), ...(!rara && x.zero > .15 && x.p < .7 ? [['', Math.log(x.zero / x.p) - .5, 1]] : [])]
+          const prox = []; for (const [a, v, k] of feixe) for (const [c, q, t] of op) if (k + t <= 3 && v + q > -LIMITE) prox.push([a + c, v + q, k + t])
+          feixe = prox.sort((a, b) => b[1] - a[1]).slice(0, 160)
+        }
+        let melhor = null; for (const [a, v] of feixe) { const y = nucleo(a); if (!y || !(existe(y) || y.includes('-') && y.split('-').every(existe))) continue; const z = v + nota(y.includes('-') && !existe(y) ? y.split('-')[0] : y); if (!melhor || z > melhor[1]) melhor = [a, z] }
+        if (melhor) txt = melhor[0]; else ruins++
+      }
+    }
+    // pontuação apagada no fim da palavra
+    if (/\p{L}$/u.test(txt)) { const v = g.at(-1); if (v?.vao) { const [c, p] = [...v.alt].filter(([c]) => FECHA.has(c)).sort((a, b) => b[1] - a[1])[0] || []; if (p > (/[!?]/.test(c) ? PONTO : PINGO)) txt += c } }
+    s += txt
+  }
+  const conf = n ? soma / n : 0
+  return { cru: P.map(x => x.c).join('').trim(), texto: s.trim(), conf, letras, ruins, minimo: Math.min(1, ...letras) }
+}
+
 // ─────────────────────────── regiões ───────────────────────────
 
 function luz(d, k) { return d[k] * .299 + d[k + 1] * .587 + d[k + 2] * .114 }
@@ -150,19 +239,30 @@ export function agruparLinhas(linhas, img, mini) {
     const sx = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0), sy = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0)
     const menor = Math.min(a.x1 - a.x0, b.x1 - b.x0)
     if (sy > h * .55) { // mesma linha partida em dois pedaços
-      if (sx > -h * 1.1 && (a.reg === b.reg || semTraco(img, a, b))) pai[raiz(i)] = raiz(j)
+      if (sx > -h * 1.1 && semTraco(img, a, b)) pai[raiz(i)] = raiz(j)
     } else if (-sy < h * .95 && sx > menor * .35 && (a.reg === b.reg || -sy < h * .5 && sx > menor * .5 && cor < 60 && !tracoEntre(img, a, b))) pai[raiz(i)] = raiz(j)
   }
   const g = new Map()
   linhas.forEach((l, i) => { const r = raiz(i); if (!g.has(r)) g.set(r, []); g.get(r).push(l) })
-  return [...g.values()].map(ls => {
+  // Balões encostados: num balão só, sempre há linha passando pelo meio; se um corredor em pé separa dois blocos, são dois balões.
+  const partir = ls => {
+    if (ls.length < 3) return [ls]
+    const h = mediana(ls.map(l => l.h)), o = [...ls].sort((a, b) => a.x0 - b.x0); let fim = o[0].x1
+    for (let i = 1; i < o.length; i++) {
+      const a = o.slice(0, i), b = o.slice(i), alt = z => Math.max(...z.map(l => l.y1)) - Math.min(...z.map(l => l.y0)), topo = z => Math.min(...z.map(l => l.y0))
+      if (o[i].x0 - fim > h * .3 && alt(a) > h * 1.4 && alt(b) > h * 1.4 && a.some(p => a.some(q => q.y0 - p.y0 > h * .5)) && b.some(p => b.some(q => q.y0 - p.y0 > h * .5)) && Math.max(topo(a), topo(b)) < Math.min(topo(a) + alt(a), topo(b) + alt(b))) return [...partir(a), ...partir(b)]
+      fim = Math.max(fim, o[i].x1)
+    }
+    return [ls]
+  }
+  return [...g.values()].flatMap(partir).map(ls => {
     const h = mediana(ls.map(l => l.h))
     // Ordena em linhas visuais e, dentro delas, da esquerda para a direita.
     ls.sort((a, b) => (a.y0 + a.y1) - (b.y0 + b.y1))
     const fileiras = []
     for (const l of ls) {
       const f = fileiras.at(-1), c = (l.y0 + l.y1) / 2
-      if (f && Math.abs(c - f.c) < h * .5) { f.itens.push(l); f.c = (f.c * (f.itens.length - 1) + c) / f.itens.length } else fileiras.push({ c, itens: [l] })
+      if (f && Math.abs(c - f.c) < h * .5 && !f.itens.some(o => Math.min(o.x1, l.x1) - Math.max(o.x0, l.x0) > Math.min(o.x1 - o.x0, l.x1 - l.x0) * .4)) { f.itens.push(l); f.c = (f.c * (f.itens.length - 1) + c) / f.itens.length } else fileiras.push({ c, itens: [l] })
     }
     for (const f of fileiras) f.itens.sort((a, b) => a.x0 - b.x0)
     return {
@@ -452,7 +552,7 @@ function costurar(gs) {
       if (a === b || cor(a, b) > 70 || Math.max(a.h, b.h) > Math.min(a.h, b.h) * 1.5) continue
       const sx = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0), larg = Math.min(a.x1 - a.x0, b.x1 - b.x0), fim = a.linhas.at(-1).map(l => l.texto).join(' ').trim()
       const dentro = b.linhas.length < 3 && b.y0 > a.y0 && b.y1 < a.y1 && sx > larg * .7 && !a.linhas.some(f => f.some(l => Math.min(l.y1, b.y1) - Math.max(l.y0, b.y0) > a.h * .45))
-      const vao = b.y0 - a.linhas.at(-1)[0].y1, segue = vao > -a.h * .4 && vao < a.h * (/-$/.test(fim) ? 1.7 : .55) && sx > larg * .5 && (/-$/.test(fim) || b.linhas.length < 2 && /[\p{L},]$/u.test(fim))
+      const vao = b.y0 - a.linhas.at(-1)[0].y1, segue = vao > -a.h * .4 && vao < a.h * (/-$/.test(fim) ? 1.7 : .55) && sx > larg * .5 && (/-$/.test(fim) || (b.linhas.length < 2 || vao < a.h * .3 && Math.abs(a.x0 + a.x1 - b.x0 - b.x1) < a.h * 1.6) && /[\p{L},]$/u.test(fim))
       if (!dentro && !segue) continue
       a.linhas = [...a.linhas, ...b.linhas].sort((p, q) => p[0].y0 - q[0].y0); for (const k of ['x0', 'y0']) a[k] = Math.min(a[k], b[k]); for (const k of ['x1', 'y1']) a[k] = Math.max(a[k], b[k])
       gs = gs.filter(g => g !== b); mudou = true; break busca
@@ -466,24 +566,37 @@ export async function lerPagina(img, motor, { manga = false, aviso = () => {} } 
   const det = tensorDetector(img, 1280)
   let linhas = caixasDeLinha(await motor.detectar(det.t, det.w, det.h), det.w, det.h, W, H)
   linhas = linhas.filter(l => l.x1 - l.x0 > W * .008 && l.y1 - l.y0 > W * .006 && (l.y1 - l.y0) < (l.x1 - l.x0) * 3.2)
+  medirVaos(linhas, img)
+  const cols = acharColunas(linhas, W); linhas = cols ? cols.linhas : separarBaloes(linhas, img)
   let i = 0
   for (const l of linhas) {
     if (++i % 4 === 0) aviso(`Lendo texto ${i}/${linhas.length}`)
-    const r = await motor.reconhecer(...Object.values(tensorLinha(img, l)))
-    Object.assign(l, decodificar(r.dados, r.T, r.C, motor.alfabeto))
+    const ver = async c => { const r = await motor.reconhecer(...Object.values(tensorLinha(img, c))); return motor.posto ? lerComPalavras(r.dados, r.T, r.C, motor.alfabeto, motor.posto) : decodificar(r.dados, r.T, r.C, motor.alfabeto) }
+    let m = await ver(l)
+    if (motor.posto && m.conf > .5 && (m.ruins || m.minimo < .6)) { // linha duvidosa: olha de novo, com outra folga
+      const nota = x => x.conf - x.ruins * .12 + Math.min(x.minimo, .6) * .15, h = l.y1 - l.y0
+      for (const [dy, dx] of [[.1, .12], [-.06, .05], [.2, .3]]) { const x = await ver({ ...l, y0: l.y0 - h * dy, y1: l.y1 + h * dy, x0: l.x0 - h * dx, x1: l.x1 + h * dx }); if (nota(x) > nota(m) + .01) m = { ...x, texto: comAcentos(x.texto, m.texto) }; if (!m.ruins && m.minimo > .75) break }
+    }
+    if (motor.posto && !(cols && m.conf > .96) && (!/[!?.,…-]$/.test(m.texto) || /\p{L} \p{L}/u.test(m.texto))) { // confere a pontuação com a letra um pouco mais larga
+      const x = await ver({ ...l, larga: 1.18 }), a = m.texto.split(' '), b = x.texto.split(' '), so = w => w.toLowerCase().replace(/[^\p{L}\d]/gu, '')
+      if (a.length === b.length && !x.ruins) m.texto = a.map((w, i) => so(w) === so(b[i]) && /[\p{L}\d]$/u.test(w) && /[\p{L}\d](?:[!?]+|\.{3}|…)$/u.test(b[i]) ? b[i] : w).join(' ')
+    }
+    Object.assign(l, m)
   }
   linhas = linhas.filter(l => l.conf > .55 && /[\p{L}\d?!…]/u.test(l.texto))
+  if (cols) return { baloes: [], quadros: [], prosa: linhas.map(l => ({ s: l.texto.trim(), conf: l.conf, x0: l.x0 / W, y0: l.y0 / H, x1: l.x1 / W, y1: l.y1 / H, h: (l.y1 - l.y0) / H, col: l.col, faixa: l.faixa, larga: l.larga, lista: l.lista })), colunas: cols.n, lista: cols.lista }
   const p = redimensionar(img, Math.min(900, W), Math.round(H * Math.min(900, W) / W)), esc = p.width / W
   let quadros = acharQuadros(p)
   const grupos = costurar(agruparLinhas(linhas, img, p))
   const baloes = grupos.map(g => {
     const caixa = [g.x0 / W, g.y0 / H, g.x1 / W, g.y1 / H], forma = formaDoBalao(g, p, esc)
     const texto = g.linhas.map(f => f.map(l => l.texto.trim()).join(' ')).join('\n')
+    const cru = g.linhas.map(f => f.map(l => (l.cru ?? l.texto).trim()).join(' ')).join('\n')
     const conf = g.linhas.flat().reduce((s, l) => s + l.conf * l.texto.length, 0) / Math.max(1, g.linhas.flat().reduce((s, l) => s + l.texto.length, 0))
     let q = -1, m = 0
     quadros.forEach((k, j) => { const v = inter(k, caixa) / area(caixa); if (v > m) { m = v; q = j } })
     const linhasCaixa = g.linhas.map(f => ({ caixa: [Math.min(...f.map(l => l.x0)) / W, Math.min(...f.map(l => l.y0)) / H, Math.max(...f.map(l => l.x1)) / W, Math.max(...f.map(l => l.y1)) / H], n: f.reduce((s, l) => s + l.texto.trim().length + 1, 0) }))
-    return { caixa, forma, texto, conf, linhasCaixa, dentro: m > .3, altura: g.h / H, quadro: m > .3 ? q : -1 }
+    return { caixa, forma, texto, cru, conf, linhasCaixa, dentro: m > .3, altura: g.h / H, quadro: m > .3 ? q : -1 }
   })
   const ordemQ = ordenar(quadros.map((c, j) => ({ c, j })), x => x.c, manga)
   const saida = [], areas = baloes.map(b => b.forma.caixa || b.caixa)
