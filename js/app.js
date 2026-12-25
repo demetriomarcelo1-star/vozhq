@@ -98,6 +98,8 @@ async function abrirObra(o, tocar, pag, fala) {
   await L.abrir(o, () => arquivoDe(o), () => { document.title = 'VozHQ Dublagem'; desenhar(); nuvemLogo() }); if (L.atual()) { document.title = o.titulo + ' · VozHQ'; if (tocar) L.rodar() }
 }
 addEventListener('popstate', () => { if ($('janela').open) fechar(); if (L.atual()) L.sairLeitor() })
+const topo = () => { $('aoTopo').hidden = scrollY < 250 }; addEventListener('scroll', topo, { passive: true })
+$('aoTopo').onclick = () => scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
 $('marca').onclick = e => { e.preventDefault(); scrollTo({ top: 0, behavior: 'smooth' }) }
 function opcoes(o) {
   const t = el('input', { type: 'text', value: o.titulo, id: 'opT' }), s = el('input', { type: 'text', value: o.serie || '', id: 'opS', list: 'series' }), an = el('input', { type: 'text', value: C.porExtenso(C.publicada(o)?.d), id: 'opA', placeholder: 'Ex.: 2001 ou julho de 2001' }), todas = el('input', { type: 'checkbox', checked: false }), fs = el('input', { type: 'text', value: C.fase(o), id: 'opF', placeholder: 'Ex.: Heróis Retornam' }), mg = el('input', { type: 'checkbox', checked: !!o.manga })
