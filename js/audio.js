@@ -33,7 +33,7 @@ function worker() {
   w = new Worker(new URL('./voz-worker.js', import.meta.url), { type: 'module' })
   w.onmessage = ({ data: d }) => {
     if (d.progresso !== undefined) { estado.progresso = d.progresso; return avisar() }
-    const p = espera.get(d.id); espera.delete(d.id); if (!p) return
+    const p = espera.get(d.id); espera.delete(d.id); if (d.id === ocupado && !(d.erro && p?.[2] && p[3] < 2)) { ocupado = 0; queueMicrotask(andar) } if (!p) return
     if (d.erro) { if (p[2] && p[3] < 2) { espera.set(d.id, p); return religar(d.erro) } return p[1](Error(d.erro)) }
     if (!estado.vozPronta) { estado.vozPronta = true; estado.progresso = 1; estado.falha = ''; avisar() }
     if (d.custo) estado.custo = estado.custo ? estado.custo * .7 + d.custo * .3 : d.custo
@@ -44,13 +44,19 @@ function worker() {
   return w
 }
 let fios = Math.max(1, Math.min(6, (navigator.hardwareConcurrency || 4) - 1))
-const pedir = m => new Promise((ok, no) => { const id = ++seq; espera.set(id, [ok, no, m, 0]); mandar(id, m) })
+// Uma gravação por vez, e sempre a mais urgente: 0 = está sendo esperada agora, 1 = continuação desta fala, 2 em diante = falas seguintes.
+const fila = []; let ocupado = 0
+function andar() { if (ocupado || !fila.length) return; let k = 0; fila.forEach((x, i) => { if (x.pr < fila[k].pr) k = i }); const [x] = fila.splice(k, 1); ocupado = x.id; mandar(x.id, x.m) }
+const pedir = (m, pr = 0) => { const id = ++seq, p = new Promise((ok, no) => { espera.set(id, [ok, no, m, 0]); fila.push({ id, m, pr }) }); p.pedido = id; andar(); return p }
+/** O que foi pedido antes de pular ou trocar de fala vai para o fim da fila. */
+export const esfriar = () => { for (const x of fila) if (x.pr >= 0 && x.pr < 9) x.pr = 9 }
+const apressar = (id, pr) => { const x = fila.find(x => x.id === id); if (x && pr < x.pr) x.pr = pr }
 function mandar(id, m) { try { worker().postMessage({ ...m, id, fios }) } catch (e) { religar(e.message) } }
 /** Se o motor cair, sobe outro mais leve e refaz os pedidos que ficaram no meio. */
 function religar(motivo) {
   console.warn('voz', motivo); w?.terminate(); w = null; estado.vozPronta = false; estado.falha = motivo; estado.quedas = (estado.quedas || 0) + 1; fios = Math.max(1, fios >> 1)
-  const p = [...espera]; espera.clear()
-  setTimeout(() => { for (const [id, x] of p) { if (!x[2] || ++x[3] > 2) x[1](Error('Falha no motor de voz: ' + motivo)); else { espera.set(id, x); mandar(id, x[2]) } } }, 700)
+  const id = ocupado; ocupado = -1
+  setTimeout(() => { ocupado = 0; const x = espera.get(id); if (x) { if (!x[2] || ++x[3] > 2) { espera.delete(id); x[1](Error('Falha no motor de voz: ' + motivo)) } else fila.push({ id, m: x[2], pr: -1 }) } andar() }, 700)
 }
 window.vozNativaPronta = (id, erro) => { const p = espera.get(id); espera.delete(id); if (p) erro ? p[1](Error(erro)) : p[0]() }
 async function pedirNativo(m) {
@@ -63,12 +69,12 @@ export const aquecer = () => nativo ? Promise.resolve(nativo.aquecer()) : pedir(
 
 const cache = new Map()
 /** Gera (ou reaproveita) o áudio de um trecho. */
-function gravar(texto, voz, ritmoGerado, passos, canto = 1, silencio = 400, desvio = 1) {
-  const k = [texto, voz.id, JSON.stringify(voz.mix), ritmoGerado.toFixed(2), passos, canto.toFixed(2), silencio, desvio.toFixed(3)].join('|')
-  if (cache.has(k)) { const v = cache.get(k); cache.delete(k); cache.set(k, v); return v }
+function gravar(texto, voz, ritmoGerado, passos, canto = 1, silencio = 400, desvio = 1, pr = 0) {
+  const k = [texto, voz.id, JSON.stringify(voz.mix), ritmoGerado.toFixed(2), canto.toFixed(2), silencio, desvio.toFixed(3)].join('|')
+  if (cache.has(k)) { const v = cache.get(k); cache.delete(k); cache.set(k, v); apressar(v.pedido, pr); return v } // o mesmo trecho nunca é gravado duas vezes, mesmo que o capricho mude no caminho
   const m = { texto, mix: voz.mix, ritmo: ritmoGerado, passos }
-  const p = (nativo ? pedirNativo(m) : pedir(m)).then(r => ({ ...r, audio: aparar(entonar(aparar(pausar(r.audio, r.taxa, silencio, pontosDe(texto))), r.taxa, canto, voz.altura, desvio)) }))
-  p.catch(() => cache.delete(k)); cache.set(k, p); if (cache.size > 60) cache.delete(cache.keys().next().value)
+  const cru = nativo ? pedirNativo(m) : pedir(m, pr), p = cru.then(r => ({ ...r, audio: aparar(entonar(aparar(pausar(r.audio, r.taxa, silencio, pontosDe(texto))), r.taxa, canto, voz.altura, desvio)) }))
+  p.pedido = cru.pedido; p.catch(() => cache.delete(k)); cache.set(k, p); if (cache.size > 60) cache.delete(cache.keys().next().value)
   return p
 }
 /** Fala crua, sem atuação: serve para medir a altura natural da voz (testes/ancora.cjs). */
@@ -155,9 +161,10 @@ export function preparar(fala, elenco, op) {
   const voz = { ...dublador(elenco.voz), ...(elenco.ajuste || {}) }
   voz.tom = (dublador(elenco.voz).tom) * (elenco.tom || 1); voz.ritmo = dublador(elenco.voz).ritmo * (elenco.ritmo || 1)
   if (elenco.efeito !== undefined && elenco.efeito !== null) voz.efeito = elenco.efeito
-  const r = interpretar(fala, voz, op), partes = respirar(paraFala(fala.texto, op.leitura))
+  const r = interpretar(fala, voz, op); if (op.leitura === 'livro' || op.leitura === 'doc') { r.silencio = Math.round(220 / Math.max(.8, op.ritmo || 1)); r.pausa = Math.round(260 / Math.max(.8, op.ritmo || 1)) } // leitura corrida: respira no ponto e segue
+  const partes = respirar(paraFala(fala.texto, op.leitura))
   // A altura muda na reprodução; o ritmo é compensado na geração para a fala não encolher.
-  return { receita: r, voz, partes, leitura: op.leitura, gravar: i => gravar(partes[i], voz, r.ritmo / r.tom, op.passos > 6 ? op.passos : op.capricho && estado.custo && estado.custo < .5 ? 8 : estado.custo > .95 ? 4 : 5, r.canto, Math.round(r.silencio * r.tom), r.desvio) }
+  return { receita: r, voz, partes, leitura: op.leitura, gravar: (i, pr) => gravar(partes[i], voz, r.ritmo / r.tom, op.passos > 6 ? op.passos : op.capricho && estado.custo && estado.custo < .3 ? 8 : estado.custo > .95 ? 4 : 5, r.canto, Math.round(r.silencio * r.tom), r.desvio, pr) }
 }
 
 // ───── reprodução ─────
@@ -212,7 +219,7 @@ export async function dublar(prep, fala, { pan = 0, aoPalavra = () => {}, aoCome
   const tam = prep.partes.map(p => p.length), soma = tam.reduce((a, b) => a + b, 0); let antes = 0
   for (let i = 0; i < prep.partes.length; i++) {
     const g = await prep.gravar(i); if (eu.parado) return false
-    if (prep.partes[i + 1]) prep.gravar(i + 1).catch(() => {})
+    for (const k of [i + 1, i + 2]) if (prep.partes[k]) prep.gravar(k, 1).catch(() => {})
     const buf = ctx.createBuffer(1, g.audio.length, g.taxa); buf.copyToChannel(g.audio, 0)
     const { fontes, principal } = montar(buf, { ...prep.receita }, pan); eu.fontes = fontes
     const mapa = mapaVoz(g.audio), ini = ctx.currentTime + .02, dur = buf.duration / prep.receita.tom, a0 = antes / soma, a1 = (antes + tam[i]) / soma

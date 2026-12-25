@@ -1,7 +1,36 @@
 // VozHQ · Leitura de livros e de documentos: abreviações, siglas, medidas, séculos e números escritos → como um leitor diz em voz alta.
-const MAPA = { I: 1, V: 5, X: 10, L: 50, C: 100, D: 500, M: 1000 }, ORD = ['', 'primeiro', 'segundo', 'terceiro', 'quarto', 'quinto', 'sexto', 'sétimo', 'oitavo', 'nono', 'décimo']
-const romano = s => /^(?=[IVXLC])(?:X[CL]|L?X{0,3})(?:I[XV]|V?I{0,3})$/.test(s) ? [...s].reduce((n, c, i, a) => n + (MAPA[c] < (MAPA[a[i + 1]] || 0) ? -MAPA[c] : MAPA[c]), 0) : 0
-const R = '([IVXLC]{1,7})(?![\\p{L}\\d])', A = '(?<![\\p{L}\\d])'
+const MAPA = { I: 1, V: 5, X: 10, L: 50, C: 100, D: 500, M: 1000 }
+/** Valor do algarismo romano, só se estiver escrito na forma certa (IV, não IIII); 0 se não for um. */
+const romano = s => /^(?=.)M{0,3}(?:C[MD]|D?C{0,3})(?:X[CL]|L?X{0,3})(?:I[XV]|V?I{0,3})$/.test(s) ? [...s].reduce((n, c, i, a) => n + (MAPA[c] < (MAPA[a[i + 1]] || 0) ? -MAPA[c] : MAPA[c]), 0) : 0
+const O1 = ['', 'primeiro', 'segundo', 'terceiro', 'quarto', 'quinto', 'sexto', 'sétimo', 'oitavo', 'nono'], O10 = ['', 'décimo', 'vigésimo', 'trigésimo', 'quadragésimo', 'quinquagésimo', 'sexagésimo', 'septuagésimo', 'octogésimo', 'nonagésimo']
+const ordinal = (n, fem) => { const t = n < 100 ? [O10[n / 10 | 0], O1[n % 10]].filter(Boolean).join(' ') : ''; return fem ? t.replace(/o(?= |$)/g, 'a') : t }
+// quem tem número de rei ou de papa: "Pedro II" é segundo; "Rocky II" é dois
+const REIS = 'Pedro|João|Paulo|Lu[ií]s|Henrique|Henry|Carlos|Charles|Filipe|Felipe|Jorge|George|Eduardo|Edward|Ricardo|Richard|Afonso|Alfonso|Sancho|Dinis|Manuel|José|Miguel|Napoleão|Guilherme|William|Frederico|Leopoldo|Rams[eé]s|Pio|Bento|Leão|Gregório|Inocêncio|Clemente|Urbano|Alexandre|Nicolau|Ivan|Fernando|Francisco|Constantino|Xerxes|Dario|Ptolomeu|Teodósio|Justiniano|Ot[t]?o|Balduíno|Bonifácio|Sisto|Júlio|Adriano|Celestino|Calisto|Eugênio|Martinho|Estêvão|Humberto|Umberto|V[ií][c]?tor|Emanuel|Amenófis|Tutmés|Seti|Artaxerxes|Mehmed|Selim|Rodolfo|Maximiliano|Gustavo|Cristiano|Alberto|Balduino|Jaime|James|Olavo|Haroldo', RAINHAS = 'Maria|Isabel|Elizabeth|Elisabeth?|Elizabete|Catarina|Cleópatra|Mary|Margarida|Joana|Cristina|Beatriz|Guilhermina|Berenice'
+const CHAVES = 'cap[íi]tulos?|caps?\\.|volumes?|vols?\\.|tomos?|livros?|partes?|atos?|cenas?|t[íi]tulos?|anexos?|ap[êe]ndices?|quadros?|tabelas?|figuras?|itens|item|incisos?|fases?|etapas?|est[áa]gios?|graus?|tipos?|classes?|grupos?|n[íi]ve(?:l|is)|se[çc](?:[ãa]o|[õo]es)|m[óo]dulos?|unidades?|li[çc](?:[ãa]o|[õo]es)|eixos?|blocos?|categorias?|n[úu]meros?|edi[çc][ãa]o|epis[óo]dios?|p[áa]ginas?|p[áa]gs?\\.|cl[áa]usulas?|diretrizes?|cantos?|salmos?'
+const LIGA = '\\s*(?:,|/|[-–—]|(?<=\\s)(?:e|ou|a|ao|até|at[ée] o)(?=\\s))\\s*', EXTRA = { 'cap.': 'capítulo', 'caps.': 'capítulos', 'vol.': 'volume', 'vols.': 'volumes', 'pág.': 'página', 'pag.': 'página', 'págs.': 'páginas', 'pags.': 'páginas', 'séc.': 'século', 'sécs.': 'séculos' }
+const RC = new RegExp('(?<![\\p{L}\\d])(' + CHAVES + ')(\\s*)((?:[IVXLCDM]{1,9}|[ivxl]{2,7})(?![\\p{L}\\d])(?:' + LIGA + '(?:[IVXLCDM]{1,9}|[ivxl]{2,7})(?![\\p{L}\\d]))*)', 'gu'), RC2 = new RegExp(RC.source, 'giu')
+const RS = /(?<![\p{L}\d])(s[ée]culos?|s[ée]cs?\.)(\s*)((?:[IVXL]{1,6}|[ivxl]{1,6})(?![\p{L}\d])(?:\s*(?:,|\/|[-–—]|(?<=\s)(?:e|ou|a|ao|até)(?=\s))\s*(?:[IVXL]{1,6}|[ivxl]{1,6})(?![\p{L}\d]))*)/giu
+// escritas iguais a palavra ou sigla: só viram número depois de "capítulo", "século"...
+const NAO = new Set('MI DI LI MIX CD DC MC CC DL ML CM MM CV MD DM CI CL XL CDL DVD LCD MDC CDC MCM DCM CIC LIDI XX XXX DIX LIL'.split(' ').filter(x => x !== 'XX'))
+const trocar = (t, f) => t.replace(/(?<![\p{L}])([IVXLCDM]+|[ivxl]+)(?![\p{L}])/gu, (m, x) => /^[CDLM]$/.test(m) ? m : f(m) || m).replace(/\s*[-–—]\s*/g, ' a ').replace(/\s*\/\s*/g, ' e ')
+/** Algarismos romanos por extenso. `texto` = livro ou documento, onde "I." no começo da linha é número de capítulo ou de item. */
+export function romanos(s, extenso, texto = false) {
+  const card = x => { const n = romano(x.toUpperCase()); return n ? extenso(n) : '' }, letras = s.match(/\p{L}/gu)?.length || 0, gritado = letras > 6 && (s.match(/\p{Lu}/gu)?.length || 0) > letras * .8
+  if (texto && /^\s*[IVXLC]{1,7}\s*\.?\s*$/.test(s)) return s.replace(/[IVXLC]+/, x => card(x) || x)
+  if (texto) s = s.replace(/(?<![\p{L}\d])(pp?\. ?)([ivxl]{1,7})(?![\p{L}\d])/gu, (m, p, x) => { const c = card(x); return c ? 'página ' + c : m }).replace(new RegExp('(?<![\\p{L}\\d])D\\. (?=(?:' + REIS + ')|(' + RAINHAS + '))', 'gu'), (m, f) => f ? 'dona ' : 'dom ')
+  if (texto && s.length < 90) s = s.replace(/^(\s*)([IVX]{1,6})(\s*[.)–—-]\s+)(?=\p{L})/u, (m, e, x) => { const c = card(x); return c && !(x.length < 2 && /et al|,|\d{4}| e \p{Lu}\./u.test(s)) ? e + c + '. ' : m })
+  s = s.replace(RS, (m, k, e, l) => (EXTRA[k.toLowerCase()] || k) + ' ' + trocar(l, x => { const n = romano(x.toUpperCase()); return n && n < 11 ? ordinal(n) : n && n < 40 ? extenso(n) : '' }))
+  s = s.replace(gritado ? RC2 : RC2, (m, k, e, l) => { if (/^[ivxl]+(?![\p{L}])/u.test(l) && !romano(l.match(/^[ivxl]+/)[0].toUpperCase())) return m; const r = trocar(l, card); return r === l ? m : (EXTRA[k.toLowerCase()] || k) + ' ' + r })
+  s = s.replace(new RegExp('(?<!\\p{L})((?:' + REIS + ')|(' + RAINHAS + '))( )([IVX]{1,5})(?![\\p{L}\\d])', gritado ? 'giu' : 'gu'), (m, a, f, e, x) => { const n = romano(x.toUpperCase()); return !n ? m : a + ' ' + (n < 11 ? ordinal(n, !!f) : extenso(n)) })
+  // "II Guerra Mundial", "VIII Conferência", "XX Congresso": número antes do nome
+  s = s.replace(/(?<![\p{L}\d.])(?<!(?:\p{Lu}[\p{Ll}]+|Arma) )([IVX]{1,6}) (?=(\p{Lu}[\p{L}]{4,}))/gu, (m, x, p) => { const n = romano(x); if (!n || x.length < 2 && !/^(?:Guerra|Congresso|Confer|Encontro|Semana|Jornada|Simp|Semin|Bienal|F[óo]rum|Reich|Exército|Distrito|Regi|Marcha|Cruzada|Plano|Dinastia|Mostra|Festival|Concurso|Conc[íi]lio|Copa)/i.test(p)) return m; return ordinal(n, /(?:a|ção|são|dade|ite|agem)$/i.test(p) && !/ma$/i.test(p) || /^(?:Guerra|Confer|Semana|Jornada|Bienal|Mostra|Copa|Dinastia)/i.test(p)) + ' ' })
+  return s.replace(/(?<![\p{L}\d.'’-])([IVXLCDM]{2,9})(?![\p{L}\d'’]|-\p{L})/gu, (m, x, i) => {
+    if (NAO.has(x)) return m; const n = romano(x); if (!n) return m
+    if (x === 'VI' && (gritado || /(?<!\p{L})(?:eu|já|nunca|não|te|o|a|os|as|que|lhe|se|só|ontem|também|quando|nem|sempre|me|e|quem|jamais|hoje)\s$/iu.test(s.slice(0, i)))) return 'vi'
+    return extenso(n)
+  })
+}
+const A = '(?<![\\p{L}\\d])'
 const LETRA = { A: 'á', B: 'bê', C: 'cê', D: 'dê', E: 'é', F: 'éfe', G: 'gê', H: 'agá', I: 'i', J: 'jóta', K: 'cá', L: 'éle', M: 'ême', N: 'êne', O: 'ó', P: 'pê', Q: 'quê', R: 'érre', S: 'ésse', T: 'tê', U: 'u', V: 'vê', W: 'dáblio', X: 'xis', Y: 'ípsilon', Z: 'zê' }
 const DITAS = { EUA: 'Estados Unidos', USP: 'úspi', AIDS: 'áides', ONU: 'ônu', PIB: 'píbi', ONG: 'ôngui', ONGS: 'ônguis', OTAN: 'otã', SARS: 'sars', COVID: 'covíd', SUS: 'sus' }, SOLETRA = new Set('UTI EPI CEO TI IA CPI PM PC OMS IBGE INSS UBS IDH HIV FBI RH'.split(' '))
 const LE = /^(?:(?:[BCDFGJLMNPRSTVXZ]|[BCDFGPT][RL])?[AEIOU][SRLMN]?)+[BCDFGPTZX]?$/
@@ -22,10 +51,7 @@ const MESES = ['', 'janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', '
 export function comoSeLe(s, extenso, conhecida = () => false) {
   s = s.replace(/(?<![\p{L}\d])(CO|O|H|B|D|PM|T|C|A|N)(\d{1,2})(?![\p{L}\d])/gu, (m, a, n) => soletrar(a) + ' ' + n)
   for (const [r, v] of ABREV) s = s.replace(r, (m, k) => /^\p{Lu}/u.test(m) && typeof k !== 'number' ? v : v)
-  s = s.replace(new RegExp(A + '(séculos?) ' + R + '(?:( e | ao? |[-–])' + R + ')?', 'giu'), (m, a, x, e, y) => { const d = r => { const n = romano(r.toUpperCase()); return !n ? r : n < 11 ? ORD[n] : extenso(n) }; return a + ' ' + d(x) + (y ? (/[-–]/.test(e) ? ' a ' : e) + d(y) : '') })
-    .replace(new RegExp(A + '(cap[íi]tulo|volume|parte|tomo|livro|ato|t[íi]tulo|anexo|inciso|fase|tipo|grupo|classe|n[íi]vel) ' + R, 'giu'), (m, a, x) => { const n = x === x.toUpperCase() && romano(x); return n ? a + ' ' + extenso(n) : m })
-    .replace(/(?<!\p{L})(I{1,3}) (Guerra|Conferência|Semana|Jornada)/gu, (m, x, y) => ['', 'Primeira', 'Segunda', 'Terceira'][x.length] + ' ' + y)
-    .replace(new RegExp('(?<=\\p{Lu}\\p{Ll}{2,} )' + R, 'gu'), (m, x) => { const n = x.length > 1 || x === 'V' || x === 'X' ? romano(x) : 0; return n > 1 && n < 11 && x !== 'X' ? ORD[n] : n > 10 ? extenso(n) : m })
+  s = romanos(s, extenso, true)
   s = s.replace(/(?<!\p{L})(entre \d+)\s?[-–]\s?(?=\d)/giu, '$1 e ').replace(/(?<![\d/])(\d{1,2})\/(\d{1,2})\/(\d{4})(?![\d/])/g, (m, d, a, y) => MESES[+a] ? (+d === 1 ? 'primeiro' : d) + ' de ' + MESES[+a] + ' de ' + y : m)
     .replace(/(?<![\d/])(?:[123]\/[234])(?![\d/])|[½¼¾]/g, m => FR[m] || m)
     .replace(RU, (m, d, u) => (u === 'L' || u === 'l' || u.length > 1 || u === u.toLowerCase() ? d + ' ' + UNI[u.toLowerCase()] : m))

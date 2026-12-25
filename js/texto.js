@@ -1,5 +1,5 @@
 // VozHQ · Texto: corrige o que a OCR errou, devolve caixa normal e prepara a pronúncia brasileira.
-import { comoSeLe, comoSeLeDocumento } from './leitura.js'
+import { comoSeLe, comoSeLeDocumento, romanos } from './leitura.js'
 export const chave = s => String(s).normalize('NFC').trim().toLocaleLowerCase('pt-BR').replace(/\s+/g, ' ')
 const semAcento = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
 const P = '(?<![\\p{L}\\p{N}])', F = '(?![\\p{L}\\p{N}])'
@@ -266,6 +266,7 @@ export const definirDiccao = f => dicao = f
  */
 export function paraFala(t, leitura = 'hq') {
   let s = ' ' + String(t).normalize('NFC') + ' '
+  if (leitura === 'hq' || leitura === 'bitoca') s = romanos(s, extenso)
   if (leitura === 'livro' || leitura === 'doc') s = (leitura === 'doc' ? comoSeLeDocumento : comoSeLe)(s, extenso, w => posto.has(w.toLowerCase()) || nomes.has(w.toLowerCase()))
   s = s.replace(/<[^>]*>/g, ' ').replace(/["“”«»*_#~^|<>{}\[\]\\]/g, ' ').replace(/[()]/g, ', ').replace(/…/g, '...').replace(/\s[-–—]+\s/g, ', ').replace(/^\s*[-–—]+\s*/, '').replace(/--+/g, ', ')
   s = s.replace(/(?<!\p{L})(\p{L}{2,4})\.(?=\s)/gu, (m, a) => ABREV[a.toLowerCase()] && a.toLowerCase() !== 'av' || a === 'Av' ? ABREV[a.toLowerCase()] : m)

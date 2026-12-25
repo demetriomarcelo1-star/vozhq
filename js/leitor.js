@@ -107,9 +107,9 @@ export async function textoDaPagina(d, p, giro = 0) { if (d.texto && !giro) { co
 export const umNarrador = o => leituraDe(o) === 'doc' || leituraDe(o) === 'livro' && op.umNarrador !== false
 const daObra = (fs, o) => umNarrador(o) ? fs.map(f => ({ ...f, quem: 'Narrador', emocao: f.travado ? f.emocao : 'Natural', forca: f.travado ? f.forca : .5, certeza: 1 })) : fs
 const chaveNarrador = o => ({ livro: 'vozhq.narradorLivro', doc: 'vozhq.narradorDoc' })[leituraDe(o)] || 'vozhq.narrador'
-const NARRADOR_LIVRO = 'cecilia' // de dez vozes, a que menos errou: 1 palavra em 273 lidas
+const NARRADOR_LIVRO = 'helena' // de dez vozes, a mais brasileira nas vogais fracas e no L final, sem chiado no S, com 2 palavras trocadas em 273
 export function garantirPapel(o, f) {
-  if (f.quem === 'Narrador' && umNarrador(o) && !o.elenco.Narrador?.livro) { const de = o.elenco.Narrador, sua = de && de.voz !== 'augusto' && de.voz !== localStorage.getItem('vozhq.narrador'); return o.elenco.Narrador = { ...(sua ? de : { voz: localStorage.getItem(chaveNarrador(o)) || NARRADOR_LIVRO, tom: 1, ritmo: 1, efeito: null }), livro: true } } // a voz que você escolheu à mão fica
+  if (f.quem === 'Narrador' && umNarrador(o) && o.elenco.Narrador?.livro !== 2) { const de = o.elenco.Narrador, sua = de && !['augusto', 'cecilia'].includes(de.voz) && de.voz !== localStorage.getItem('vozhq.narrador'); return o.elenco.Narrador = { ...(sua ? de : { voz: localStorage.getItem(chaveNarrador(o)) || NARRADOR_LIVRO, tom: 1, ritmo: 1, efeito: null }), livro: 2 } } // a voz que você escolheu à mão fica
   const p = o.elenco[f.quem]; if (p && !(p.auto && /^Voz \d/.test(f.quem) && ['otavio', 'morgana'].includes(p.voz) && !/divino|monstro/.test(p.auto)) && !(p.auto && E.reconhecer(f.quem)?.novo)) return p
   if (f.quem === 'Narrador') return o.elenco[f.quem] = { voz: localStorage.getItem('vozhq.narrador') || 'augusto', tom: 1, ritmo: 1, efeito: null }
   const usados = new Set(Object.values(o.elenco).map(x => x.voz)), d = D.perfilDe(o.memoria, f.quem) || {}, x = f.perfil || {}
@@ -251,8 +251,8 @@ export const leituraDe = o => !o || o.demo ? 'hq' : estanteDe(o)
 const modoDaObra = () => { const leitura = leituraDe(obra); return leitura === 'hq' ? { ...op, leitura } : leitura === 'doc' ? { ...op, leitura, capricho: true, atuacao: 0, ritmo: op.ritmo * .97 } : { ...op, leitura, capricho: true, atuacao: umNarrador(obra) ? Math.min(op.atuacao, .6) : op.atuacao } }
 const prepara = f => A.preparar(vestir(f), garantirPapel(obra, f), modoDaObra())
 const sistema = f => { const p = garantirPapel(obra, f); return p.voz.startsWith('sys:') ? p.voz.slice(4) : '' }
-function gravarAntes(f) { if (sistema(f)) return; const p = prepara(f); if (p.partes.length) p.gravar(0).catch(() => {}) }
-function adiantar(j, q = 3) { for (const f of falas.slice(j, j + q)) gravarAntes(f); if (j + q > falas.length && prox?.p === n + 1) for (const f of prox.falas.slice(0, j + q - falas.length)) gravarAntes(f) }
+function gravarAntes(f, pr = 2) { if (sistema(f)) return; const p = prepara(f); if (p.partes.length) p.gravar(0, pr).catch(() => {}) }
+function adiantar(j, q = 3) { falas.slice(j, j + q).forEach((f, k) => gravarAntes(f, 2 + k)); if (j + q > falas.length && prox?.p === n + 1) for (const f of prox.falas.slice(0, j + q - falas.length)) gravarAntes(f, 5) }
 function marcarTocar(t) { tocando = t; $('tocar').querySelector('use').setAttribute('href', t ? '#i-pausa' : '#i-play'); $('tocar').setAttribute('aria-label', t ? 'Pausar' : 'Dublar'); if (!t) { $('tocar').classList.remove('pensa'); leitor.classList.remove('limpo'); leitor.style.setProperty('--nivel', 0) } else ocultarDepois() }
 export function parar() { vez++; A.parar(); speechSynthesis?.cancel?.(); marcarTocar(false); A.tocarTrilha(null) }
 const dormir = ms => new Promise(r => setTimeout(r, ms))
@@ -274,7 +274,7 @@ async function dizer(f, eu) {
   if (op.trilha) A.tocarTrilha(A.climaDe(f.quem === 'Narrador' && f.emocao === 'Natural' ? '' : f.emocao), op.trilha * .5)
   if (nomeSis) await dizerSistema(f, pr, nomeSis)
   else {
-    $('tocar').classList.add('pensa'); const g = pr.gravar(0); setTimeout(() => adiantar(i + 1), 0)
+    $('tocar').classList.add('pensa'); A.esfriar(); const g = pr.gravar(0, 0); setTimeout(() => { if (pr.partes[1]) pr.gravar(1, 1).catch(() => {}); adiantar(i + 1) }, 0)
     try { await g } catch (e) { // a história não para: a voz do aparelho assume até o estúdio voltar
       if (eu !== vez) return; const v = vozesSistema(); if (!v.length) throw e; $('tocar').classList.remove('pensa'); if (!reserva) recado('O estúdio de vozes não abriu. A voz do aparelho assume por enquanto.', 7000); reserva = true
       return dizerSistema(f, pr, v.find(x => x.localService)?.name || v[0].name)
@@ -284,7 +284,7 @@ async function dizer(f, eu) {
     if (!await A.dublar(pr, f, { pan: f.quem === 'Narrador' ? 0 : c * .9, aoPalavra: k => eu === vez && palavra(f, k), aoNivel: v => leitor.style.setProperty('--nivel', v.toFixed(2)) })) return
   }
   if (eu !== vez) return
-  const g = falas[i + 1]; await dormir(pr.receita.pausa * (g && g.quem !== f.quem ? 1 : .8) * (g && String(g.quadro) !== String(f.quadro) ? 1.35 : 1))
+  const g = falas[i + 1]; await dormir(pr.receita.pausa * (g && g.quem !== f.quem ? 1 : .8) * (g && leituraDe(obra) === 'hq' && String(g.quadro) !== String(f.quadro) ? 1.35 : 1))
 }
 function dizerSistema(f, pr, nome) {
   return new Promise((ok, no) => { const u = new SpeechSynthesisUtterance(T.paraFala(f.texto, leituraDe(obra))), v = speechSynthesis.getVoices().find(v => v.name === nome); if (!v) return no(Error('Voz do sistema indisponível')); u.voice = v; u.lang = v.lang; u.rate = pr.receita.ritmo; u.pitch = Math.min(1.5, pr.receita.tom); u.volume = Math.min(1, pr.receita.volume * .85 * (op.volume ?? 1)); const tot = f.texto.split(/\s+/).length; let k = 0; u.onboundary = e => { if (e.name === 'word') palavra(f, Math.min(tot - 1, k++)) }; u.onend = ok; u.onerror = e => /interrupted|canceled/.test(e.error) ? ok() : no(Error(e.error)); speechSynthesis.speak(u) })
@@ -296,7 +296,7 @@ function acordar() { if (leitor.classList.contains('limpo')) { leitor.classList.
 export const alternar = () => tocando ? parar() : rodar()
 export function pular(d) {
   const t = tocando; if (i + d < 0) return n > 1 && irPagina(n - 1, -1, t); if (i + d >= falas.length) return n < doc.total && irPagina(n + 1, 0, t)
-  vez++; A.parar(); speechSynthesis?.cancel?.(); mostrar(i + d); if (t) rodar(); else adiantar(i, 1)
+  vez++; A.parar(); speechSynthesis?.cancel?.(); mostrar(i + d); if (t) rodar(); else { A.esfriar(); adiantar(i, 1) }
 }
 function tocarDe(j) { vez++; A.parar(); i = j; mostrar(j); rodar() }
 
