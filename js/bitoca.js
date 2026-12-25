@@ -147,6 +147,7 @@ const temAlgum = s => new RegExp('(?<![a-z])(?:' + s + ')(?![a-z])')
 
 const temIA = () => IA.disponivel() && navigator.onLine
 /** O agente: primeiro as ordens diretas, na hora; depois a IA, se estiver ligada; senão, a conversa do aparelho. */
+const CHAVE = /(?:AIza[\w-]{30,}|AQ\.[\w-]{25,})/
 let pendente = null // a última pergunta "Qual deles?" ou os botões da última resposta
 export async function responder(texto, passo) { const antes = pendente; pendente = null; const r = await decidir(texto, passo, antes); if (r && (r.cs?.length || r.op?.length)) pendente = { obras: (r.falhou ? r.cs || [] : []).map(x => obrasDe().find(o => o.id === x.capa)).filter(Boolean), pag: r.pag, op: r.op }; return r }
 const executar = t => typeof t === 'function' ? t() : responder(t)
@@ -155,6 +156,9 @@ async function decidir(texto, passo, antes) {
   if (antes?.obras.length) { const o = O.resposta(q, antes.obras); if (o) return O.abrirEste(o, antes.pag) }
   if (antes?.op?.length && /^(?:sim|isso|isso mesmo|quero|pode|pode ser|claro|ok|e isso)$/.test(normal(cru).replace(/[.!]+$/, ''))) return executar(antes.op[0][1])
   if (/^(?:nao|nao era isso|errado|deixa|deixa pra la|cancela)$/.test(normal(cru).replace(/[.!]+$/, ''))) return { t: antes ? 'Certo. Me diga de outro jeito o que você quer.' : 'Tudo bem.' }
+  // a chave é segredo: nunca vai para a IA, para a pesquisa nem para a memória
+  if (CHAVE.test(cru)) { acoes.colarChave(cru.match(CHAVE)[0]); return { t: IA.cfg().chave ? 'Isso parece a sua chave da IA. Não guardei nem enviei. Abri o lugar dela.' : 'Isso é a sua chave da IA. Já pus no lugar certo: toque em Conectar.' } }
+  if (/(?:^| )chave(?: |$)/.test(q) && !/^como .*(?:cria|consig|faz)|personagem|quem e/.test(q)) { acoes.chaveia(); return { t: IA.cfg().chave ? 'Abri a Chave da IA. Toque em Copiar a chave ou em Mostrar QR code.' : 'Abri a Chave da IA. Cole aqui a chave do outro aparelho e toque em Conectar.', feito: true } }
   if (/^(?:ligar|ativar|conectar|usar)(?: o| a)? (?:cérebro|cerebro|ia|gemini|inteligência artificial)/i.test(cru)) { acoes.cerebro(); return { t: 'Abri os ajustes no lugar certo. Crie a chave, cole e toque em Conectar.', feito: true } }
   if (/^(?:como|onde) .*(?:cérebro|cerebro|chave|gemini)|virar agente/i.test(cru)) return cerebroGuia()
   // ensinar uma ordem: "quando eu disser chega de papo, pause"
@@ -295,7 +299,7 @@ export async function falar(r) {
 function dizer(r, falada = true) { const c = $('conversa'), n = balao(r); if (r.t) n.append(el('button', { class: 'ouvir', onclick: () => falar(r) }, icone('som'), 'Ouvir')); c.append(n); n.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); if (falada && falarAlto && r.t && !(L.depurar().tocando && r.t.length < 90 && !r.li && !r.cs)) falar(r) }
 let nesta = 0
 export async function enviar(t) {
-  t = t.trim(); if (!t) return; const eu = ++nesta; AG.interromper(); calar(); A.ligar(); ultima = t; $('conversa').append(el('div', { class: 'msg eu' }, t)); $('pergunta').value = ''
+  t = t.trim(); if (!t) return; const eu = ++nesta; AG.interromper(); calar(); A.ligar(); ultima = CHAVE.test(t) ? '' : t; $('conversa').append(el('div', { class: 'msg eu' }, t.replace(CHAVE, '••••••••'))); $('pergunta').value = ''
   const txt = el('span', {}, 'Pensando'), p = el('div', { class: 'msg dele pensando' }, txt, el('button', { class: 'pararia', onclick: () => AG.interromper() }, 'Parar')); $('conversa').append(p); p.scrollIntoView({ block: 'nearest' }); let r
   const andou = s => { txt.textContent = s; p.scrollIntoView({ block: 'nearest' }) }; AG.aoAndar(andou)
   try { r = await responder(t, andou) } catch (e) { console.error(e); r = { t: 'Dei um curto aqui. Tenta perguntar de outro jeito?' } }

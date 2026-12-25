@@ -4,7 +4,7 @@ import { SITE } from './atualizar.js'
 import { enviar as enviarDireto } from './direto.js'
 export const CONVITE = SITE + '?convite=1'
 const TEXTO = 'Este é o VozHQ: ele lê HQs e livros em voz alta, com uma voz para cada personagem. Abra no telefone:'
-async function copiar(t) { try { await navigator.clipboard.writeText(t); return true } catch { const a = el('textarea', { value: t, style: 'position:fixed;opacity:0' }); ($('janela').open ? $('janela') : document.body).append(a); a.select(); const ok = document.execCommand('copy'); a.remove(); return ok } }
+export async function copiar(t) { try { await navigator.clipboard.writeText(t); return true } catch { const a = el('textarea', { value: t, style: 'position:fixed;opacity:0' }); ($('janela').open ? $('janela') : document.body).append(a); a.select(); const ok = document.execCommand('copy'); a.remove(); return ok } }
 /** Janela de convite. abrirJanela(titulo, ...conteudo) vem do app. */
 export function compartilhar(abrirJanela) {
   const mandar = async () => { if (navigator.share) try { await navigator.share({ title: 'VozHQ', text: TEXTO, url: CONVITE }); return } catch (e) { if (e.name === 'AbortError') return } recado(await copiar(TEXTO + ' ' + CONVITE) ? 'Link copiado. Cole na conversa.' : 'Copie o link que está na tela', 4500) }
