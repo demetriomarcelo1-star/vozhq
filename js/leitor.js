@@ -125,11 +125,11 @@ export async function textoDaPagina(d, p, giro = 0) { if (d.texto && !giro) { co
 export const umNarrador = o => !!o?.biblia || leituraDe(o) === 'doc' || leituraDe(o) === 'livro' && op.umNarrador !== false
 const daObra = (fs, o) => umNarrador(o) ? fs.map(f => ({ ...f, quem: 'Narrador', emocao: f.travado ? f.emocao : 'Natural', forca: f.travado ? f.forca : .5, certeza: 1 })) : fs
 const chaveNarrador = o => o?.biblia ? 'vozhq.narradorBiblia' : ({ livro: 'vozhq.narradorLivro', doc: 'vozhq.narradorDoc' })[leituraDe(o)] || 'vozhq.narrador'
-const NARRADOR_BIBLIA = 'elias' // grave e lento
+const NARRADOR_BIBLIA = 'seu_nilo' // escolha do dono do app, um pouco mais viva que o natural dele
 const NARRADOR_LIVRO = 'helena' // de dez vozes, a mais brasileira nas vogais fracas e no L final, sem chiado no S, com 2 palavras trocadas em 273
 export function garantirPapel(o, f) {
-  if (f.quem === 'Narrador' && umNarrador(o) && o.elenco.Narrador?.livro !== 2) { const de = o.elenco.Narrador, sua = de && !['augusto', 'cecilia'].includes(de.voz) && de.voz !== localStorage.getItem('vozhq.narrador'); return o.elenco.Narrador = { ...(sua ? de : { voz: localStorage.getItem(chaveNarrador(o)) || (o.biblia ? NARRADOR_BIBLIA : NARRADOR_LIVRO), tom: 1, ritmo: 1, efeito: null }), livro: 2 } } // a voz que você escolheu à mão fica
-  if (f.quem === 'Narrador' && o.biblia && o.elenco.Narrador.voz === 'helena' && !localStorage.getItem('vozhq.narradorBiblia')) { Object.assign(o.elenco.Narrador, { voz: NARRADOR_BIBLIA, efeito: null }) } // Bíblia aberta antes da voz grave; a voz escolhida à mão fica
+  if (f.quem === 'Narrador' && umNarrador(o) && o.elenco.Narrador?.livro !== 2) { const de = o.elenco.Narrador, sua = de && !['augusto', 'cecilia'].includes(de.voz) && de.voz !== localStorage.getItem('vozhq.narrador'); return o.elenco.Narrador = { ...(sua ? de : { voz: localStorage.getItem(chaveNarrador(o)) || (o.biblia ? NARRADOR_BIBLIA : NARRADOR_LIVRO), tom: o.biblia ? 1.05 : 1, ritmo: o.biblia ? 1.05 : 1, efeito: null }), livro: 2 } } // a voz que você escolheu à mão fica
+  if (f.quem === 'Narrador' && o.biblia && ['helena', 'elias'].includes(o.elenco.Narrador.voz) && !localStorage.getItem('vozhq.narradorBiblia')) { Object.assign(o.elenco.Narrador, { voz: NARRADOR_BIBLIA, tom: 1.05, ritmo: 1.05, efeito: null }) } // Bíblia aberta antes com a voz antiga; a voz escolhida à mão fica
   const p = o.elenco[f.quem]; if (p && !(p.auto && /^Voz \d/.test(f.quem) && ['otavio', 'morgana'].includes(p.voz) && !/divino|monstro/.test(p.auto)) && !(p.auto && E.reconhecer(f.quem)?.novo)) return p
   if (f.quem === 'Narrador') return o.elenco[f.quem] = { voz: localStorage.getItem('vozhq.narrador') || 'augusto', tom: 1, ritmo: 1, efeito: null }
   const usados = new Set(Object.values(o.elenco).map(x => x.voz)), d = D.perfilDe(o.memoria, f.quem) || {}, x = f.perfil || {}
@@ -464,7 +464,9 @@ export function abrirSumario() { if (doc?.sumario) CB.abrirCasa(true) }
 $('bSumario').onclick = abrirSumario; $('marcarVerso').onclick = CB.marcar
 /** Vai ao versículo pedido: b é a posição do trecho na página. */
 async function irVersiculo(p, b, tocar) { const eu = doc; await irPagina(p, 0, false); if (doc !== eu) return; const k = b === undefined ? 0 : tocar ? b : Math.max(0, falas.findIndex(f => f.bloco === b)); if (tocar) tocarDe(Math.min(k, Math.max(0, falas.length - 1))); else if (k) mostrar(k, true) }
-CB.ligar({ irPagina: irVersiculo, pagina: () => n, falaAtual: () => falas[i], parar: () => { if (tocando) parar() }, dicionario: () => abrirDicionario(), mapa: () => abrirMapa(), sair: () => $('voltar').click() })
+CB.ligar({ irPagina: irVersiculo, pagina: () => n, falaAtual: () => falas[i], parar: () => { if (tocando) parar() }, narrador: () => obra?.elenco.Narrador, nomeDaVoz: v => v.startsWith('sys:') ? v.slice(4) : E.dublador(v).nome, vozes: () => estudio('Narrador'),
+  trocarVoz: async ({ voz, ritmo }) => { const p = obra.elenco.Narrador; if (ritmo) p.ritmo = ritmo; if (voz) await darVoz('Narrador', voz); else await salvarObra(obra); ouvir('Narrador', p, 'No princípio, criou Deus o céu e a terra.').catch(e => recado(e.message)) },
+  dicionario: () => abrirDicionario(), mapa: () => abrirMapa(), sair: () => $('voltar').click() })
 /** Dicionário da Bíblia: primeiro as palavras desta página, depois a busca em todas. */
 export function abrirDicionario() {
   if (!doc?.verbetes?.length) return; if (tocando) parar()

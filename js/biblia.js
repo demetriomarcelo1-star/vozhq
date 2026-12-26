@@ -71,29 +71,29 @@ export function lugarBiblia(sumario, p) { let l, c; for (const x of sumario) { i
 // ───────── voz ─────────
 /** Andamento de cada gênero. ritmo: velocidade; canto: quanto a melodia sobe e desce; ponto e verso: silêncios em milésimos de segundo. */
 export const GENEROS = {
-  narrativa: { rot: 'Narrativa', ritmo: 1, canto: 1, ponto: 300, verso: 340 },
-  evangelho: { rot: 'Evangelho', ritmo: .97, canto: 1, ponto: 330, verso: 380 },
-  lei: { rot: 'Lei', ritmo: .97, canto: .92, ponto: 330, verso: 420 },
-  sabedoria: { rot: 'Sabedoria', ritmo: .95, canto: 1, ponto: 360, verso: 560 },
-  poesia: { rot: 'Poesia', ritmo: .92, canto: 1.06, ponto: 420, verso: 620 },
-  profecia: { rot: 'Profecia', ritmo: .96, canto: 1.08, ponto: 360, verso: 430 },
-  apocalipse: { rot: 'Visão', ritmo: .94, canto: 1.06, ponto: 380, verso: 460 },
-  carta: { rot: 'Carta', ritmo: .98, canto: 1, ponto: 310, verso: 340 },
-  titulo: { rot: 'Título', ritmo: .92, canto: 1, ponto: 420, verso: 900 },
-  intro: { rot: 'Introdução', ritmo: 1, canto: 1, ponto: 280, verso: 420 },
+  narrativa: { rot: 'Narrativa', ritmo: 1, canto: 1, ponto: 220, verso: 260 },
+  evangelho: { rot: 'Evangelho', ritmo: 0.99, canto: 1, ponto: 250, verso: 280 },
+  lei: { rot: 'Lei', ritmo: 0.99, canto: .92, ponto: 250, verso: 320 },
+  sabedoria: { rot: 'Sabedoria', ritmo: 0.98, canto: 1, ponto: 270, verso: 420 },
+  poesia: { rot: 'Poesia', ritmo: 0.97, canto: 1.06, ponto: 320, verso: 460 },
+  profecia: { rot: 'Profecia', ritmo: 0.98, canto: 1.08, ponto: 270, verso: 320 },
+  apocalipse: { rot: 'Visão', ritmo: 0.98, canto: 1.06, ponto: 280, verso: 340 },
+  carta: { rot: 'Carta', ritmo: 0.99, canto: 1, ponto: 230, verso: 260 },
+  titulo: { rot: 'Título', ritmo: 0.97, canto: 1, ponto: 320, verso: 680 },
+  intro: { rot: 'Introdução', ritmo: 1, canto: 1, ponto: 210, verso: 320 },
 }
 export const generoDe = g => GENEROS[g] || GENEROS.intro
-/** Emoção do versículo, tirada das palavras dele. canto: melodia; calma: fala mais longa; vol: força; pausa: silêncio depois; desvio: inclina a altura; sala: eco leve. */
+/** Emoção do versículo, tirada das palavras dele. canto: melodia; calma: fala mais devagar; vol: força; pausa: silêncio depois; desvio: inclina a altura; sala: eco leve. */
 export const TONS = {
   sereno: { canto: 1.37, calma: 1, vol: 1, pausa: 1, desvio: 1, sala: 0 },
-  lamento: { canto: 1.20, calma: 1.09, vol: .87, pausa: 1.35, desvio: .965, sala: .04 },
-  ira: { canto: 1.85, calma: .97, vol: 1.17, pausa: 1.1, desvio: 1.02, sala: .06 },
-  louvor: { canto: 2.02, calma: .97, vol: 1.12, pausa: 1.05, desvio: 1.04, sala: .06 },
-  suplica: { canto: 1.85, calma: 1.05, vol: .95, pausa: 1.25, desvio: 1.025, sala: .03 },
-  consolo: { canto: 1.51, calma: 1.06, vol: .9, pausa: 1.2, desvio: .985, sala: 0 },
-  assombro: { canto: 1.71, calma: 1.06, vol: 1.06, pausa: 1.25, desvio: .98, sala: .1 },
-  pergunta: { canto: 1.85, calma: 1, vol: 1.02, pausa: 1.12, desvio: 1.015, sala: 0 },
-  exclama: { canto: 1.85, calma: .98, vol: 1.12, pausa: 1.1, desvio: 1.02, sala: .03 },
+  lamento: { canto: 1.20, calma: 1.045, vol: .93, pausa: 1.21, desvio: .965, sala: .04 },
+  ira: { canto: 1.85, calma: 0.985, vol: 1.17, pausa: 1.06, desvio: 1.02, sala: .06 },
+  louvor: { canto: 2.02, calma: 0.985, vol: 1.12, pausa: 1.03, desvio: 1.04, sala: .06 },
+  suplica: { canto: 1.85, calma: 1.025, vol: 1, pausa: 1.15, desvio: 1.025, sala: .03 },
+  consolo: { canto: 1.51, calma: 1.03, vol: .96, pausa: 1.12, desvio: .985, sala: 0 },
+  assombro: { canto: 1.71, calma: 1.03, vol: 1.06, pausa: 1.15, desvio: .98, sala: .1 },
+  pergunta: { canto: 1.85, calma: 1, vol: 1.02, pausa: 1.07, desvio: 1.015, sala: 0 },
+  exclama: { canto: 1.85, calma: 0.99, vol: 1.12, pausa: 1.06, desvio: 1.02, sala: .03 },
 }
 const P = s => new RegExp('(?<!\\p{L})(?:' + s + ')(?!\\p{L})', 'giu')
 const SINAIS = [ // na ordem de desempate

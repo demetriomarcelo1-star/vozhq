@@ -90,7 +90,7 @@ body.lendo{overflow:hidden;background:#0c0a09}
 #leitor.limpo #topo,#leitor.limpo #comandos,#leitor.limpo #trilho{opacity:0;pointer-events:none}
 #leitor.limpo #comandos,#leitor.limpo #trilho{display:none}
 #comandos,#trilho{transition:opacity .3s}
-#espera{position:absolute;left:50%;top:44%;transform:translate(-50%,-50%);display:flex;gap:14px;align-items:center;background:#0c0a09e6;padding:14px 22px;border-radius:12px;font-weight:600}
+#espera{position:absolute;color:#f5f7f2;left:50%;top:44%;transform:translate(-50%,-50%);display:flex;gap:14px;align-items:center;background:#0c0a09e6;padding:14px 22px;border-radius:12px;font-weight:600}
 #espera i{width:24px;height:24px;border-radius:50%;border:4px solid var(--amar);border-right-color:transparent;animation:gira .8s linear infinite}
 #roteiro{position:absolute;inset:0 0 0 auto;width:380px;max-width:100%;background:var(--sala2);display:flex;flex-direction:column;padding-top:env(safe-area-inset-top)}
 #leitor.comroteiro #palco,#leitor.comroteiro #topo,#leitor.comroteiro #base{right:380px}
@@ -249,3 +249,4 @@ label.modo{display:flex;flex-direction:row;margin:0;gap:14px;align-items:flex-st
 .listaBiblia fieldset{column-span:all;border:0;padding:0;margin:10px 0 18px;display:flex;flex-wrap:wrap;gap:8px}.listaBiblia legend{font-weight:700;margin-bottom:8px}.listaBiblia fieldset button{min-height:48px;padding:0 18px;border-radius:8px;border:1px solid #7ea3cf;color:#fff}.listaBiblia fieldset [aria-pressed=true]{background:#fff;color:#123256}
 .amostra{column-span:all;padding:22px;border-radius:6px;background:var(--pag,#0f0c0b);color:var(--luz);font:calc(20px*var(--letra,1))/1.65 Charter,"Iowan Old Style",Georgia,serif}
 @media(max-width:700px){.listaBiblia{columns:1}.buscaB{grid-template-columns:minmax(0,1fr)}.abasB{grid-auto-columns:1fr}.abasB button{padding:0 4px;font-size:15px;min-height:44px}.abreB{gap:16px;align-items:flex-start}.biblia #obraTitulo{display:none}.biblia #situacao{font-size:15px;color:var(--luz);white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}.biblia .quem{gap:6px}#marcarVerso,#falouErrado{padding:0 10px;font-size:14px}}
+.maisVozes{margin:0 0 22px}
