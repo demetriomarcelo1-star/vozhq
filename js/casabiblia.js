@@ -20,7 +20,7 @@ export function fecharCasa() { if (!casa) return; casa.remove(); casa = null; bu
 const nome = (l, c) => c ? c.nome : l?.nome || ''
 
 // ───────── aparência ─────────
-const TEMAS = [['', 'Noite'], ['sepia', 'Sépia'], ['dia', 'Dia']]
+const TEMAS = [['', 'Noite'], ['sepia', 'Papiro'], ['dia', 'Dia']]
 const ap = () => { try { return { letra: 1, tema: '', ...JSON.parse(localStorage.getItem('vozhq.biblia') || '{}') } } catch { return { letra: 1, tema: '' } } }
 function vestirPagina() { const a = ap(), l = $('leitor'); l.dataset.tema = a.tema; l.style.setProperty('--letra', a.letra) }
 const mudar = x => { try { localStorage.setItem('vozhq.biblia', JSON.stringify({ ...ap(), ...x })) } catch {} vestirPagina() }

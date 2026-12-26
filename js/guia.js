@@ -1,7 +1,8 @@
 // VozHQ · Fonte única da versão, das novidades e da ajuda.
 // O guia e o Bitoca leem daqui: ao lançar uma versão, mude VERSAO, some um item em NOVIDADES e marque os tópicos novos com "desde".
-export const VERSAO = '4.6.3'
+export const VERSAO = '4.6.4'
 export const NOVIDADES = [
+  { v: '4.6.4', t: 'Bíblia em papiro', data: '26/12/2026', itens: ['A tela da Bíblia e a página Sépia agora têm cor e fibras de papiro, com letra em tinta marrom'] },
   { v: '4.6.3', t: 'Seu Nilo narra a Bíblia, em ritmo normal', data: '26/12/2026', itens: ['Troque a voz e o ritmo na tela da Bíblia, em “Voz e letra”: cada opção toca uma amostra', 'Seu Nilo é o novo narrador da Bíblia, com pausas curtas e mais energia', 'A voz de Elias ficou mais firme e com o S mais brasileiro', 'O aviso “Gravando a voz” fica legível nas páginas Sépia e Dia'] },
   { v: '4.6.2', t: 'Bíblia com voz mais grave e mais emoção', data: '26/12/2026', itens: ['Elias, o narrador da Bíblia, ficou mais grave', 'A voz muda conforme o versículo: lamento, ira, louvor, súplica, consolo, assombro e pergunta'] },
   { v: '4.6.1', t: 'Voz grave e lenta na Bíblia', data: '26/12/2026', itens: ['A Bíblia agora é narrada por Elias, uma voz nova, grave e lenta, com pausas mais longas entre os versículos', 'Prefere outra? Durante a leitura, toque no microfone ao lado do texto e escolha'] },
