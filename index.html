@@ -35,6 +35,8 @@
 <symbol id="i-mais" viewBox="0 0 24 24"><path d="M10.700 4h2.600v6.700H20v2.600h-6.700V20h-2.600v-6.700H4v-2.600h6.700z"/></symbol>
 <symbol id="i-x" viewBox="0 0 24 24"><path d="m5.500 3.700 6.500 6.500 6.500-6.500 1.800 1.800-6.500 6.500 6.500 6.500-1.800 1.800-6.500-6.500-6.500 6.500-1.800-1.800 6.500-6.500-6.500-6.500z"/></symbol>
 <symbol id="i-tela" viewBox="0 0 24 24"><path d="M4 4h6v2.200H6.200V10H4zm10 0h6v6h-2.200V6.200H14zM4 14h2.200v3.800H10V20H4zm13.800 0H20v6h-6v-2.200h3.800z"/></symbol>
+<symbol id="i-livro-dic" viewBox="0 0 24 24"><path d="M6 3h13v18H6a2.500 2.500 0 0 1-2.500-2.500v-13A2.500 2.500 0 0 1 6 3zm0 13.500a1 1 0 0 0 0 2h10.500v-2zM10.500 6 7.800 14h2l.45-1.500h2.500l.45 1.500h2L12.500 6zm.25 4.900.75-2.500.75 2.500z" fill-rule="evenodd"/></symbol>
+<symbol id="i-sumario" viewBox="0 0 24 24"><path d="M4 5h2.500v2.500H4zm5 0h11v2.500H9zM4 10.700h2.500v2.600H4zm5 0h11v2.600H9zM4 16.500h2.500V19H4zm5 0h11V19H9z"/></symbol>
 <symbol id="i-pontos" viewBox="0 0 24 24"><path d="M5 10a2 2 0 1 1 0 4 2 2 0 0 1 0-4zm7 0a2 2 0 1 1 0 4 2 2 0 0 1 0-4zm7 0a2 2 0 1 1 0 4 2 2 0 0 1 0-4z"/></symbol>
 </defs></svg>
 
@@ -76,6 +78,8 @@
   <header id="topo">
     <button class="ic" id="voltar" aria-label="Início: voltar para a estante"><svg><use href="#i-esq"/></svg><b>Início</b></button>
     <div class="titulo"><b id="obraTitulo"></b><span id="situacao" role="status"></span></div>
+    <button class="ic txt" id="bSumario" hidden><svg><use href="#i-sumario"/></svg><span>Sumário</span></button>
+    <button class="ic txt" id="bDicionario" hidden><svg><use href="#i-livro-dic"/></svg><span>Dicionário</span></button>
     <button class="ic txt" id="bBitoca"><span>Bitoca</span></button>
     <button class="ic txt" id="bElenco"><svg><use href="#i-elenco"/></svg><span>Elenco</span></button>
     <button class="ic txt" id="bRoteiro" aria-pressed="false"><svg><use href="#i-roteiro"/></svg><span>Roteiro</span></button>
@@ -85,7 +89,7 @@
   <section id="base">
     <div id="legenda" hidden>
       <button id="rosto" aria-label="Trocar quem fala"><canvas width="144" height="144"></canvas><svg><use href="#i-mic"/></svg></button>
-      <div class="dito"><div class="quem"><button id="nomeFala"></button><button id="emoFala"></button><button id="falouErrado" title="Marca a palavra sem parar a leitura">Falou errado</button></div><p id="textoFala"></p></div>
+      <div class="dito"><div class="quem"><button id="nomeFala"></button><button id="emoFala"></button><button id="marcarVerso" aria-pressed="false" hidden>Marcar</button><button id="falouErrado" title="Marca a palavra sem parar a leitura">Falou errado</button></div><p id="textoFala"></p></div>
     </div>
     <div id="fixos"><button id="fInicio"><svg><use href="#i-esq"/></svg>Início</button><button id="fParar"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor"/></svg>Parar</button><button id="fPausar" class="forte"><svg><use href="#i-pausa"/></svg>Pausar</button><button id="fMais"><svg><use href="#i-pontos"/></svg>Mais</button></div>
     <div id="comandos">

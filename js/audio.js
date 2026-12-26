@@ -3,6 +3,7 @@ import { dublador } from './elenco.js'
 import { interpretar } from './diretor.js'
 import { paraFala, respirar } from './texto.js'
 import { acabar } from './som.js'
+import { generoDe } from './biblia.js'
 export { pausar, melodia, mudarAltura, entonar } from './som.js'
 
 const nativo = window.VozNativa
@@ -101,8 +102,9 @@ export function preparar(fala, elenco, op) {
   const voz = { ...dublador(elenco.voz), ...(elenco.ajuste || {}) }
   voz.tom = (dublador(elenco.voz).tom) * (elenco.tom || 1); voz.ritmo = dublador(elenco.voz).ritmo * (elenco.ritmo || 1)
   if (elenco.efeito !== undefined && elenco.efeito !== null) voz.efeito = elenco.efeito
-  if ((op.leitura === 'livro' || op.leitura === 'doc') && voz.id === 'helena') voz.mix = NARRADORA
+  if (['livro', 'doc', 'biblia'].includes(op.leitura) && voz.id === 'helena') voz.mix = NARRADORA
   const r = interpretar(fala, voz, op); if (op.leitura === 'livro' || op.leitura === 'doc') { r.silencio = Math.round(220 / Math.max(.8, op.ritmo || 1)); r.pausa = Math.round(260 / Math.max(.8, op.ritmo || 1)) } // leitura corrida: respira no ponto e segue
+  if (op.leitura === 'biblia') { const g = generoDe(fala.genero), k = Math.max(.8, op.ritmo || 1); r.ritmo *= g.ritmo; r.canto *= g.canto; r.silencio = Math.round(g.ponto / k); r.pausa = Math.round((/[,\p{L}]$/u.test(fala.texto) && fala.genero !== 'titulo' ? g.ponto * .5 : g.verso) / k) } // versículo que continua no seguinte quase não para
   const partes = respirar(paraFala(fala.texto, op.leitura), 210, estado.custo > .8)
   // A altura muda na reprodução; o ritmo é compensado na geração para a fala não encolher.
   return { receita: r, voz, partes, leitura: op.leitura, gravar: (i, pr) => gravar(partes[i], voz, r.ritmo / r.tom, op.passos > 6 ? op.passos : op.capricho && estado.custo && estado.custo < .3 ? 8 : estado.custo > .95 ? 4 : 5, r.canto, Math.round(r.silencio * r.tom), r.desvio, pr) }

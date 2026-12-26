@@ -77,7 +77,7 @@ export function sincronizar(h) {
   return ocupada = (async () => {
     gravar({ pendente: true }); if (!cfg.conta) gravar({ conta: (await js('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)').catch(() => ({}))).user?.emailAddress || '' })
     h.avisar('Conferindo a nuvem'); const arquivos = await lista(), est = arquivos.find(f => f.appProperties?.vozhq === 'estante'), mapa = new Map(arquivos.filter(f => f.appProperties?.vozhq === 'obra').map(f => [f.appProperties.obra, f])), capas = new Map(arquivos.filter(f => f.appProperties?.vozhq === 'capa').map(f => [f.appProperties.obra, f]))
-    const nuvem = est ? JSON.parse(await (await baixar(est.id)).text()) : { obras: [], fora: {} }, fora = { ...nuvem.fora, ...(await banco.ler('geral', 'foraNuvem') || {}) }, meus = new Map(h.obras().filter(o => !o.demo).map(o => [o.id, o]))
+    const nuvem = est ? JSON.parse(await (await baixar(est.id)).text()) : { obras: [], fora: {} }, fora = { ...nuvem.fora, ...(await banco.ler('geral', 'foraNuvem') || {}) }, meus = new Map(h.obras().filter(o => !o.demo && !o.nativa).map(o => [o.id, o]))
     for (const r of nuvem.obras) { // de lá para cá
       if (fora[r.id] && fora[r.id] > (r.adicionada || 0)) continue; const eu = meus.get(r.id); if (!eu && !mapa.has(r.id)) continue
       if (!eu) { const rep = h.repetida(r); if (rep) { Object.assign(rep, fundir(rep, { ...r, id: rep.id, arquivo: rep.arquivo, tamanho: rep.tamanho })); await h.salvar(rep); continue } const n = { ...r, elenco: r.elenco || {}, so: true }; meus.set(r.id, n); await h.salvar(n, true) }
@@ -93,7 +93,7 @@ export function sincronizar(h) {
       if (h.livre() && renovarNoMeio()) return false; k++; const f = await h.arquivoDe(o).catch(() => null); if (!f) continue; const rot = `Enviando ${k} de ${falta.length}: ${o.titulo}`; h.avisar(rot); const id = await enviar(f, o.arquivo || o.titulo, { vozhq: 'obra', obra: o.id }, null, p => h.avisar(rot + ' · ' + Math.round(p * 100) + '%')); mapa.set(o.id, { id }); const c = await banco.ler('capas', o.id); if (c) await enviar(c, 'capa.jpg', { vozhq: 'capa', obra: o.id }); await estante()
     }
     for (const [id, o] of meus) if (mapa.has(id) && !capas.has(id) && !falta.includes(o)) { const c = await banco.ler('capas', id); if (c) await enviar(c, 'capa.jpg', { vozhq: 'capa', obra: id }) }
-    async function estante() { const v = h.obras().filter(o => !o.demo && mapa.has(o.id)).map(publico), b = new Blob([JSON.stringify({ v: 1, em: Date.now(), obras: v, fora, extra: await h.extra() })], { type: 'application/json' }); estId = await enviar(b, 'estante.json', { vozhq: 'estante' }, estId) || estId }
+    async function estante() { const v = h.obras().filter(o => !o.demo && !o.nativa && mapa.has(o.id)).map(publico), b = new Blob([JSON.stringify({ v: 1, em: Date.now(), obras: v, fora, extra: await h.extra() })], { type: 'application/json' }); estId = await enviar(b, 'estante.json', { vozhq: 'estante' }, estId) || estId }
     await estante(); await banco.salvar('geral', 'naNuvem', Object.fromEntries([...mapa].map(([k, f]) => [k, f.id])))
     if (modo() === 'nuvem') for (const [id, o] of meus) if (mapa.has(id) && !o.caminho && await banco.ler('arquivos', id) && (Date.now() - (o.visto || 0) > 6048e5)) { await banco.apagar('arquivos', id); o.so = true; await h.salvar(o) } // libera espaço do que não foi aberto na última semana
     gravar({ ultima: Date.now(), pendente: false }); return true

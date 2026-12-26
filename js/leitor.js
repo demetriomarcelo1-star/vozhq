@@ -8,6 +8,8 @@ import * as D from './diretor.js'
 import * as A from './audio.js'
 import * as IA from './ia.js'
 import { estanteDe } from './estantes.js'
+import * as CB from './casabiblia.js'
+import { falasBiblia, generoDe, lugarBiblia, verbetesDaPagina } from './biblia.js'
 import { abrir as abrirArquivo, prosa, paragrafosPdf, completarPagina, sumarioColado, qualTroca, ilegivel } from './arquivos.js'
 
 const VERSAO_ROTEIRO = 8, VERSAO_PROSA = 9 // 9: a frase continua na linha e na página seguinte
@@ -68,7 +70,8 @@ async function criarRoteiro(o, d, p, aviso, lona) {
   o.memoria ||= {}; o.elenco ||= {}
   const extras = Object.keys(o.elenco).filter(x => !/^(?:Voz \d+|Narrador)$/.test(x)); T.registrarNomes(extras)
   let falas = [], quadros = [], feito = ''
-  if (d.tipo === 'texto') { o.memoria.prosa ||= { ult: [] }; falas = sentirProsa(prosa(d.paginas[p - 1], o.memoria.prosa)); feito = 'texto' }
+  if (d.biblia) { falas = falasBiblia(d.paginas[p - 1]); feito = 'texto' }
+  else if (d.tipo === 'texto') { o.memoria.prosa ||= { ult: [] }; falas = sentirProsa(prosa(d.paginas[p - 1], o.memoria.prosa)); feito = 'texto' }
   else {
     const itens = d.texto ? await d.texto(p).catch(() => []) : [], letras = itens.reduce((s, x) => s + x.s.length, 0)
     if (letras > 260 && !ilegivel(itens.map(x => x.s).join(' '))) {
@@ -119,12 +122,13 @@ function sentirProsa(fs) { let ant = null; for (const f of fs) { if (!f.emocaoFi
 export const consertarAcentos = async s => { await prepararTexto(); return T.consertarAcentos(s) }
 export async function textoDaPagina(d, p, giro = 0) { if (d.texto && !giro) { const t = (await d.texto(p)).map(x => x.s).join(' '); if (t.length > 80) return t } const c = document.createElement('canvas'); await d.pintar(p, c); if (giro) { const k = document.createElement('canvas'), h = Math.round(c.height * .55); k.width = c.width; k.height = h; const g = k.getContext('2d', { willReadFrequently: true }); g.translate(c.width / 2, h / 2); g.rotate(giro * Math.PI / 180); g.drawImage(c, -c.width / 2, -h / 2 - c.height * .02); return (await pedirVisao(k, false, null, true)).baloes.map(b => b.texto.replace(/\s+/g, ' ')).join(' \n ') } return (await pedirVisao(c, false, null, true)).baloes.map(b => b.texto.replace(/\s+/g, ' ')).join(' \n ') }
 /** Livro e documento: um narrador só, do começo ao fim, em tom natural. Vale também para páginas já lidas. */
-export const umNarrador = o => leituraDe(o) === 'doc' || leituraDe(o) === 'livro' && op.umNarrador !== false
+export const umNarrador = o => !!o?.biblia || leituraDe(o) === 'doc' || leituraDe(o) === 'livro' && op.umNarrador !== false
 const daObra = (fs, o) => umNarrador(o) ? fs.map(f => ({ ...f, quem: 'Narrador', emocao: f.travado ? f.emocao : 'Natural', forca: f.travado ? f.forca : .5, certeza: 1 })) : fs
-const chaveNarrador = o => ({ livro: 'vozhq.narradorLivro', doc: 'vozhq.narradorDoc' })[leituraDe(o)] || 'vozhq.narrador'
+const chaveNarrador = o => o?.biblia ? 'vozhq.narradorBiblia' : ({ livro: 'vozhq.narradorLivro', doc: 'vozhq.narradorDoc' })[leituraDe(o)] || 'vozhq.narrador'
+const NARRADOR_BIBLIA = 'helena'
 const NARRADOR_LIVRO = 'helena' // de dez vozes, a mais brasileira nas vogais fracas e no L final, sem chiado no S, com 2 palavras trocadas em 273
 export function garantirPapel(o, f) {
-  if (f.quem === 'Narrador' && umNarrador(o) && o.elenco.Narrador?.livro !== 2) { const de = o.elenco.Narrador, sua = de && !['augusto', 'cecilia'].includes(de.voz) && de.voz !== localStorage.getItem('vozhq.narrador'); return o.elenco.Narrador = { ...(sua ? de : { voz: localStorage.getItem(chaveNarrador(o)) || NARRADOR_LIVRO, tom: 1, ritmo: 1, efeito: null }), livro: 2 } } // a voz que você escolheu à mão fica
+  if (f.quem === 'Narrador' && umNarrador(o) && o.elenco.Narrador?.livro !== 2) { const de = o.elenco.Narrador, sua = de && !['augusto', 'cecilia'].includes(de.voz) && de.voz !== localStorage.getItem('vozhq.narrador'); return o.elenco.Narrador = { ...(sua ? de : { voz: localStorage.getItem(chaveNarrador(o)) || (o.biblia ? NARRADOR_BIBLIA : NARRADOR_LIVRO), tom: 1, ritmo: 1, efeito: null }), livro: 2 } } // a voz que você escolheu à mão fica
   const p = o.elenco[f.quem]; if (p && !(p.auto && /^Voz \d/.test(f.quem) && ['otavio', 'morgana'].includes(p.voz) && !/divino|monstro/.test(p.auto)) && !(p.auto && E.reconhecer(f.quem)?.novo)) return p
   if (f.quem === 'Narrador') return o.elenco[f.quem] = { voz: localStorage.getItem('vozhq.narrador') || 'augusto', tom: 1, ritmo: 1, efeito: null }
   const usados = new Set(Object.values(o.elenco).map(x => x.voz)), d = D.perfilDe(o.memoria, f.quem) || {}, x = f.perfil || {}
@@ -177,14 +181,14 @@ export async function abrir(o, arquivo, sair) {
   $('obraTitulo').textContent = o.titulo; folha.hidden = true; $('prosa').hidden = true; situar('Abrindo'); esperar('Abrindo a obra'); falas = []; desenharRoteiro(); $('legenda').hidden = true; leitor.classList.remove('limpo')
   A.ligar(); A.aquecer().catch(e => console.warn('voz', e)); prepararTexto()
   try {
-    const f = await arquivo(s => obra === o && esperar(s)); if (obra !== o) return; esperar('Abrindo a obra'); const d = await abrirArquivo(f); if (obra !== o) return d.fechar?.(); doc = d; if (doc.tipo === 'texto') acharLugar(o, doc); o.total = doc.total; o.visto = Date.now()
+    const f = await arquivo(s => obra === o && esperar(s)); if (obra !== o) return; esperar('Abrindo a obra'); const d = await abrirArquivo(f); if (obra !== o) return d.fechar?.(); doc = d; if (d.biblia) o.biblia = true; $('bSumario').hidden = !d.sumario; $('bDicionario').hidden = !d.verbetes?.length; leitor.classList.toggle('biblia', !!d.biblia); if (d.biblia) await CB.comecar(d, o); if (doc.tipo === 'texto') acharLugar(o, doc); o.total = doc.total; o.visto = Date.now()
     $('pagina').max = doc.total; const ehTexto = doc.tipo === 'texto'; folha.hidden = ehTexto; $('prosa').hidden = !ehTexto; $('modo').hidden = ehTexto
     await irPagina(Math.min(o.pagina || 1, doc.total), o.fala || 0)
   } catch (e) { console.error(e); if (obra !== o) return; esperar(); falhou = e.message || String(e); recado('Não consegui abrir: ' + falhou, 6000); await sairLeitor() }
 }
 export async function sairLeitor() {
   parar(); vez++; A.tocarTrilha(null); if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
-  if (obra) await salvarObra(obra).catch(() => {}); const d = doc; doc = null; obra = null; leitor.hidden = true; $('estante').hidden = false; document.body.classList.remove('lendo'); esperar(); fechar(); aoSair(); d?.fechar?.()
+  if (obra) await salvarObra(obra).catch(() => {}); const d = doc; doc = null; obra = null; CB.acabar(); $('marcarVerso').hidden = true; leitor.hidden = true; $('estante').hidden = false; document.body.classList.remove('lendo'); esperar(); fechar(); aoSair(); d?.fechar?.(); soltarGravuras(); $('prosa').replaceChildren()
 }
 const situar = s => $('situacao').textContent = s
 let relogio
@@ -199,16 +203,19 @@ const lona2 = document.createElement('canvas'); let naLona = 0
 async function pintar(p) { if (naLona === obra.id + p) { arte.width = lona2.width; arte.height = lona2.height; arte.getContext('2d').drawImage(lona2, 0, 0) } else await doc.pintar(p, arte, alvo()) }
 const alvo = () => leve() ? 1200 : 1500 // menos memória e menos contas no aparelho lento
 
+/** Livro, capítulo e gênero da página aberta. */
+const ondeNaBiblia = () => { const { livro, cap } = lugarBiblia(doc.sumario, n); return [cap ? cap.nome : livro?.nome, falas.length && innerWidth > 700 ? generoDe(falas.find(f => f.genero !== 'titulo')?.genero).rot : ''].filter(Boolean).join(' · ') }
 export async function irPagina(p, fala = 0, continuar = false) {
   if (!doc) return; p = Math.max(1, Math.min(doc.total, p)); const eu = ++vez; A.parar(); marcarTocar(continuar)
-  n = p; i = 0; falas = []; quadros = []; obra.pagina = p; obra.fala = 0; $('pagina').value = p; $('numPagina').textContent = p + ' de ' + doc.total; $('legenda').hidden = true; $('holofote').hidden = true; $('marcas').replaceChildren(); desenharRoteiro()
+  if (doc.biblia) CB.passou(n, p); n = p; i = 0; falas = []; quadros = []; obra.pagina = p; obra.fala = 0; $('pagina').value = p; $('numPagina').textContent = p + ' de ' + doc.total; $('legenda').hidden = true; $('holofote').hidden = true; $('marcas').replaceChildren(); desenharRoteiro()
   try {
     if (doc.tipo === 'texto') desenharProsa(); else { await pintar(p); if (eu !== vez) return; enquadrarPagina(true); ambientar() }
     if (await banco.ler('roteiros', obra.id + ':' + p) === undefined && doc.tipo !== 'texto') esperar('Lendo os balões')
     const r = await roteiroDe(obra, doc, p, { aviso: s => eu === vez && !$('espera').hidden && esperar(s), lona: doc.tipo === 'texto' ? null : copiar(arte) })
     if (eu !== vez) return
     esperar(); falas = daObra(r.falas, obra); quadros = r.quadros || []; desenharRoteiro()
-    situar(falas.length ? `${falas.length} ${falas.length === 1 ? 'fala' : 'falas'} · ${(n => n + (n === 1 ? ' voz' : ' vozes'))(new Set(falas.map(f => f.quem)).size)}${r.feito === 'ia' ? ' · dirigido por IA' : ''}` : 'Página sem falas')
+    if (doc.biblia) { situar(ondeNaBiblia()); CB.pintarMarcas(p) }
+    else situar(falas.length ? `${falas.length} ${falas.length === 1 ? 'fala' : 'falas'} · ${(n => n + (n === 1 ? ' voz' : ' vozes'))(new Set(falas.map(f => f.quem)).size)}${r.feito === 'ia' ? ' · dirigido por IA' : ''}` : 'Página sem falas')
     if (falas.length) mostrar(Math.min(fala < 0 ? falas.length - 1 : fala, falas.length - 1), !continuar)
     if (continuar) rodar(); else if (falas.length) adiantar(i, 1)
     adiantarPagina(p + 1, eu)
@@ -254,6 +261,7 @@ function mostrar(j, mover = true) {
   const r = $('rosto'); r.classList.toggle('foto', !!p.foto); if (p.foto) { const im = new Image(); im.onload = () => { const g = r.querySelector('canvas').getContext('2d'); g.drawImage(im, 0, 0, 144, 144) }; im.src = p.foto }
   $('textoFala').replaceChildren(...f.texto.split(/\s+/).filter(Boolean).flatMap((w, k) => [k ? ' ' : '', el('s', {}, w)])); $('textoFala').scrollTop = 0
   document.querySelectorAll('.item.on').forEach(x => x.classList.remove('on')); const it = $('falas').children[j]; if (it) { it.classList.add('on'); const c = $('falas'); if (!$('roteiro').hidden) c.scrollTo({ top: it.offsetTop - c.offsetTop - c.clientHeight * .3, behavior: 'smooth' }) }
+  if (doc.biblia) CB.botaoMarca()
   if (doc.tipo === 'texto') { $('prosa').querySelectorAll('.on').forEach(x => { x.classList.remove('on'); x.textContent = x.textContent }); const s = $('prosa').querySelector(`[data-f="${j}"]`); if (s) { s.classList.add('on'); if (mover || tocando) rolarProsa(s) } return }
   const h = $('holofote'), q = junta([f.quadro, f.caixa]); h.hidden = false; h.style.setProperty('--escuro', op.escuro); Object.assign(h.style, { left: q[0] * 100 + '%', top: q[1] * 100 + '%', width: (q[2] - q[0]) * 100 + '%', height: (q[3] - q[1]) * 100 + '%' })
   $('marcas').replaceChildren(...(f.tipo === 'solto' || f.tipo === 'titulo' || f.claro < 120 ? [] : linhasDe(f)).map(l => { const m = el('i'); poe(m, l.caixa); return m }))
@@ -292,7 +300,7 @@ function ensinarJeito(q, licao) {
 }
 /** Como esta obra é lida, conforme a estante: HQ é dublada, livro é narrado, documento é lido em tom neutro. O Bitoca tem o jeito dele, em bitoca.js. */
 export const leituraDe = o => !o || o.demo ? 'hq' : estanteDe(o)
-const modoDaObra = () => { const leitura = leituraDe(obra); return leitura === 'hq' ? { ...op, leitura } : leitura === 'doc' ? { ...op, leitura, capricho: true, atuacao: 0, ritmo: op.ritmo * .97 } : { ...op, leitura, capricho: true, atuacao: umNarrador(obra) ? Math.min(op.atuacao, .6) : op.atuacao } }
+const modoDaObra = () => { if (doc?.biblia) return { ...op, leitura: 'biblia', capricho: true, atuacao: 0, ritmo: op.ritmo * .96 }; const leitura = leituraDe(obra); return leitura === 'hq' ? { ...op, leitura } : leitura === 'doc' ? { ...op, leitura, capricho: true, atuacao: 0, ritmo: op.ritmo * .97 } : { ...op, leitura, capricho: true, atuacao: umNarrador(obra) ? Math.min(op.atuacao, .6) : op.atuacao } }
 const prepara = f => A.preparar(vestir(f), garantirPapel(obra, f), modoDaObra())
 const sistema = f => { const p = garantirPapel(obra, f); return p.voz.startsWith('sys:') ? p.voz.slice(4) : '' }
 function gravarAntes(f, pr = 2) { if (sistema(f)) return; const p = prepara(f); if (p.partes.length) p.gravar(0, pr).catch(() => {}) }
@@ -357,9 +365,13 @@ function desenharRoteiro() {
   if (falas.length) vestirProsa()
 }
 function desenharProsa() {
-  const p = $('prosa'), bl = doc.paginas[n - 1]; p.replaceChildren(...bl.map((b, j) => el(b.t === 'h' ? 'h3' : 'p', { 'data-b': j }, b.s))); p.scrollTop = 0
+  const p = $('prosa'), bl = doc.paginas[n - 1]; soltarGravuras(); p.replaceChildren(...bl.map((b, j) => b.t === 'img' ? gravura(b) : el(b.t === 'h' ? 'h3' : 'p', { 'data-b': j, 'data-v': b.v, class: b.g || null }, b.s))); p.scrollTop = 0
   leitor.style.setProperty('--ambiente', '#241a15')
 }
+// gravuras: só as da página aberta ficam na memória
+let gravuras = []
+const soltarGravuras = () => { for (const u of gravuras) URL.revokeObjectURL(u); gravuras = [] }
+function gravura(b) { const im = el('img', { alt: b.leg, decoding: 'async' }), eu = obra, pg = n; doc.imagem(b.img).then(x => { if (obra !== eu || pg !== n) return; const u = URL.createObjectURL(x); gravuras.push(u); im.src = u }).catch(e => { console.warn('gravura', e); im.remove() }); return el('figure', {}, im, el('figcaption', {}, b.leg)) }
 function vestirProsa() { if (doc?.tipo !== 'texto') return; doc.paginas[n - 1].forEach((b, j) => { const no = $('prosa').querySelector(`[data-b="${j}"]`), fs = falas.map((f, k) => ({ f, k })).filter(x => x.f.bloco === j); let c = 0; const out = []; for (const { f, k } of fs) { if (f.ini > c) out.push(b.s.slice(c, f.ini)); out.push(el('span', { 'data-f': k, class: f.quem === 'Narrador' ? '' : 'p', style: '--cor:' + corDe(f.quem), onclick: () => tocarDe(k) }, f.texto)); c = f.fim } out.push(b.s.slice(c)); no?.replaceChildren(...out) }) }
 
 async function exportar() {
@@ -442,6 +454,27 @@ export function estudio(nome) {
   desenhar()
 }
 
+// ───────── sumário ─────────
+export const fecharCasa = CB.fecharCasa
+let abrirMapa; export const ligarMapa = f => abrirMapa = f
+/** Página onde começa o capítulo: “Gênesis”, “11”. */
+export function lugarNoSumario(livro, cap) { const l = doc?.sumario?.find(x => x.nome === livro); return l ? (l.caps.find(c => String(c.n) === cap) || l).p : 0 }
+export function abrirSumario() { if (doc?.sumario) CB.abrirCasa(true) }
+$('bSumario').onclick = abrirSumario; $('marcarVerso').onclick = CB.marcar
+/** Vai ao versículo pedido: b é a posição do trecho na página. */
+async function irVersiculo(p, b, tocar) { const eu = doc; await irPagina(p, 0, false); if (doc !== eu) return; const k = b === undefined ? 0 : tocar ? b : Math.max(0, falas.findIndex(f => f.bloco === b)); if (tocar) tocarDe(Math.min(k, Math.max(0, falas.length - 1))); else if (k) mostrar(k, true) }
+CB.ligar({ irPagina: irVersiculo, pagina: () => n, falaAtual: () => falas[i], parar: () => { if (tocando) parar() }, dicionario: () => abrirDicionario(), mapa: () => abrirMapa(), sair: () => $('voltar').click() })
+/** Dicionário da Bíblia: primeiro as palavras desta página, depois a busca em todas. */
+export function abrirDicionario() {
+  if (!doc?.verbetes?.length) return; if (tocando) parar()
+  const simples = s => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase(), daqui = verbetesDaPagina(doc.verbetes, doc.paginas[n - 1]), lista = el('div', { class: 'dicionario' })
+  const ficha = v => el('details', { open: false }, el('summary', {}, v.nome), el('p', {}, v.texto), el('p', { class: 'fraco' }, v.onde))
+  const desenhar = q => { q = simples(q.trim()); const l = q ? doc.verbetes.filter(v => simples(v.nome).includes(q) || q.length > 3 && simples(v.texto).includes(q)).sort((a, b) => simples(b.nome).startsWith(q) - simples(a.nome).startsWith(q)) : daqui
+    lista.replaceChildren(el('h3', { role: 'status' }, q ? (l.length ? l.length + (l.length === 1 ? ' palavra encontrada' : ' palavras encontradas') : 'Nenhuma palavra encontrada') : l.length ? 'Nesta página' : 'Nenhuma palavra do dicionário nesta página'), ...l.map(ficha)); if (l.length === 1) lista.querySelector('details').open = true }
+  janela('Dicionário', el('input', { type: 'search', placeholder: 'Procurar uma palavra', 'aria-label': 'Procurar uma palavra', oninput: e => desenhar(e.target.value) }), lista); desenhar('')
+}
+$('bDicionario').onclick = abrirDicionario
+
 // ───────── controles ─────────
 $('tocar').onclick = alternar; $('falaAnt').onclick = () => pular(-1); $('falaProx').onclick = () => pular(1)
 $('pagAnt').onclick = () => irPagina(n - 1, 0, tocando); $('pagProx').onclick = () => irPagina(n + 1, 0, tocando)
@@ -489,12 +522,13 @@ palco.addEventListener('wheel', e => { if (doc?.tipo !== 'imagem') return; e.pre
 palco.addEventListener('dblclick', () => { livre = false; falas[i] ? seguir(falas[i]) : enquadrarPagina() })
 document.addEventListener('pointermove', e => obra && !e.target.closest?.('#fixos') && acordar(), { passive: true }) // sobre os botões fixos nada pode trocar de lugar
 addEventListener('keydown', e => {
+  if (CB.aberta()) { if (e.key === 'Escape' && !$('janela').open) CB.fecharCasa(); return }
   if (!obra || $('janela').open || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) && e.target.type !== 'range') return
   if (e.target.id === 'nivel') { if (e.key === 'Escape') { abrirVolume(false); $('bVolume').focus() } if (e.key !== ' ') return }
   const a = { ' ': alternar, ArrowRight: () => pular(1), ArrowLeft: () => pular(-1), PageDown: () => irPagina(n + 1, 0, tocando), PageUp: () => irPagina(n - 1, 0, tocando), e: () => editar(i), r: () => $('bRoteiro').click(), m: () => $('modo').click(), s: () => porVolume(op.volume ? 0 : op.volumeAntes || 1, true), ArrowUp: () => porVolume((op.volume ?? 1) + .1, true), ArrowDown: () => porVolume((op.volume ?? 1) - .1, true), f: () => $('bTela').click(), Escape: () => $('roteiro').hidden ? $('voltar').click() : abrirRoteiro(false) }[e.key.length === 1 ? e.key.toLowerCase() : e.key]
   if (a) { e.preventDefault(); a() }
 })
-A.aoMudar(s => { $('tocar').style.setProperty('--p', s.vozPronta ? '0%' : Math.round(s.progresso * 100) + '%'); if (obra && s.vozPronta && /^Preparando o est/.test($('situacao').textContent)) situar(falas.length + ' falas'); if (obra && !s.vozPronta && s.progresso < 1) situar('Preparando o estúdio de voz ' + Math.round(s.progresso * 100) + '%') })
+A.aoMudar(s => { $('tocar').style.setProperty('--p', s.vozPronta ? '0%' : Math.round(s.progresso * 100) + '%'); if (obra && s.vozPronta && /^Preparando o est/.test($('situacao').textContent)) situar(doc?.biblia ? ondeNaBiblia() : falas.length + ' falas'); if (obra && !s.vozPronta && s.progresso < 1) situar('Preparando o estúdio de voz ' + Math.round(s.progresso * 100) + '%') })
 document.addEventListener('visibilitychange', () => { if (document.hidden && obra) salvarObra(obra).catch(() => {}) })
 navigator.mediaSession?.setActionHandler?.('nexttrack', () => obra && pular(1)); navigator.mediaSession?.setActionHandler?.('previoustrack', () => obra && pular(-1))
 export const depurar = () => ({ elenco: obra?.elenco, falas, quadros, n, i, tocando, cam, estado: A.estado })

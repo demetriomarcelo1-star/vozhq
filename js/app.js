@@ -20,6 +20,7 @@ import { abrir as abrirArquivo, ACEITOS, IMG as EH_IMG, ext, info, natural, nome
 import * as CD from './cadeado.js'
 import * as AT from './atualizar.js'
 import * as C from './cronologia.js'
+import * as ET from './etiope.js'
 
 const nativoPc = !!window.VOZHQ_PC || /VozHQ-PC/.test(navigator.userAgent) || location.port === '47321'
 let so = null, obras = [], ver = 'tudo', pasta = '', ordem = localStorage.getItem('vozhq.ordem') || 'historia'
@@ -27,7 +28,7 @@ $('versao').textContent = 'versão ' + VERSAO; $('versaoRodape').textContent = '
 
 // ───────── estante ─────────
 const capas = new Map()
-async function capaDe(o) { if (capas.has(o.id)) return capas.get(o.id); const b = o.demo ? await (await fetch('./demo/capa.jpg')).blob() : await banco.ler('capas', o.id); if (!b) return ''; const u = URL.createObjectURL(b); capas.set(o.id, u); return u }
+async function capaDe(o) { if (capas.has(o.id)) return capas.get(o.id); const b = o.demo ? await (await fetch('./demo/capa.jpg')).blob() : await banco.ler('capas', o.id) || (ET.ehEtiope(o) ? await ET.capa().catch(() => null) : null); if (!b) return ''; const u = URL.createObjectURL(b); capas.set(o.id, u); return u }
 const vigia = new IntersectionObserver(es => es.forEach(async e => { if (!e.isIntersecting) return; vigia.unobserve(e.target); const o = obras.find(o => o.id === e.target.dataset.id); if (!o) return; let u = await capaDe(o); if (!u) { filaCapa(o); return } porCapa(e.target, u) }), { rootMargin: '300px' })
 const porCapa = (n, u) => { const im = new Image(); im.alt = ''; im.onload = () => n.querySelector('.semcapa')?.remove(); im.onerror = () => { const id = n.dataset.id; im.remove(); if (capas.get(id) === u) { capas.delete(id); URL.revokeObjectURL(u); if (!n.dataset.de2) { n.dataset.de2 = 1; setTimeout(() => vigia.observe(n), 3000) } } }; im.src = u; n.prepend(im) }
 let fila = Promise.resolve(); const nafila = new Set()
@@ -63,6 +64,7 @@ async function capaDaObra(o, d) {
     if (c.width > 300 || d.tipo === 'imagem') await banco.salvar('capas', o.id, await new Promise(r => c.toBlob(r, 'image/jpeg', .82)))
 }
 async function arquivoDe(o, diz) {
+  if (ET.ehEtiope(o)) return ET.arquivo(diz)
   if (o.demo) return new File([await (await fetch('./demo/a-farolinha.cbz')).blob()], 'demo.cbz')
   if (o.caminho) { const r = await fetch('/api/arquivo?c=' + encodeURIComponent(o.caminho)); if (!r.ok) throw Error('O arquivo saiu da pasta: ' + o.caminho); return new File([await r.blob()], o.caminho.split(/[\\/]/).pop()) }
   let f = await banco.ler('arquivos', o.id); if (f) return new File([f], o.arquivo || o.titulo)
@@ -74,7 +76,7 @@ async function arquivoDe(o, diz) {
 }
 /** A revista está só na nuvem e a autorização do Google (1 hora) venceu: pede a conta e, na volta, abre sozinha. */
 async function pedeConta(o, pag, fala) {
-  if (o.demo || o.caminho || o.casa || N.pronta() || !navigator.onLine || !N.podeEntrar || !N.cliente() || await banco.ler('arquivos', o.id)) return false
+  if (o.demo || o.caminho || o.casa || o.nativa || N.pronta() || !navigator.onLine || !N.podeEntrar || !N.cliente() || await banco.ler('arquivos', o.id)) return false
   if (!N.ligada() && !o.so && !(await banco.ler('geral', 'naNuvem') || {})[o.id]) return false
   const ir = tudo => { localStorage.setItem('vozhq.abrir', JSON.stringify([o.id, pag, fala, Date.now()])); if (tudo) localStorage.setItem('vozhq.guardar', '1'); entrarGoogle() }, n = soNuvem().length
   janela('Falta baixar esta revista', el('p', {}, el('b', {}, o.titulo), ' está na sua nuvem, mas ainda não neste aparelho. Por segurança, o Google pede a sua conta de novo depois de uma hora.'),
@@ -118,7 +120,7 @@ export function desenhar() {
   document.querySelectorAll('[data-ver]').forEach(b => b.setAttribute('aria-pressed', b.dataset.ver === ver)); destacar()
   let l = obras.filter(o => (!pasta || (o.pasta || o.serie) === pasta) && (so && $('busca').value === so.nome ? so.ids.has(o.id) : !q || semAcento([o.titulo, o.serie, o.pasta, o.ano].join(' ')).includes(q))); if (ver === 'lendo') l = l.filter(o => o.visto)
   const conta = { '': l.length }; for (const [k] of ESTANTES) conta[k] = 0; for (const o of l) conta[estanteDe(o)]++
-  $('estantes').replaceChildren(...[['', 'Todas'], ...ESTANTES].map(([k, n]) => el('button', { 'data-estante': k, 'aria-pressed': estante === k, onclick: () => mudarEstante(k) }, n, el('small', {}, conta[k]))))
+  $('estantes').replaceChildren(...[['', 'Todas'], ...ESTANTES].map(([k, n]) => el('button', { 'data-estante': k, 'aria-pressed': estante === k, onclick: () => mudarEstante(k) }, n, el('small', {}, conta[k]))), el('button', { class: 'daBiblia', onclick: () => biblia().catch(e => recado(e.message, 6000)) }, 'Bíblia', el('small', {}, 'abrir')))
   if (estante) l = l.filter(o => estanteDe(o) === estante)
   fases.clear(); for (const g of C.grupos(minhas)) if (g.fase) for (const o of g.obras) fases.set(o.id, [g.chave, g.fase])
   l = ver === 'lendo' ? l.sort(ORDENS.recente) : ORDENS[ordem] ? l.sort(ORDENS[ordem]) : [...C.porPublicacao(l.filter(o => !o.demo)), ...l.filter(o => o.demo)]; $('conta').textContent = minhas.length ? l.length + (l.length === 1 ? ' título' : ' títulos') : ''
@@ -144,7 +146,7 @@ async function abrirObra(o, tocar, pag, fala) {
   if (await pedeConta(o, pag, fala)) return L.semAbrir('Falta entrar na sua conta para baixar da nuvem')
   if (pag) { o.pagina = pag; o.fala = fala || 0 }
   A.ligar(); if (L.atual()?.id === o.id) return L.irPagina(o.pagina, o.fala, !!tocar); if (L.atual()) await L.sairLeitor(); else history.pushState({ lendo: 1 }, '')
-  await L.abrir(o, diz => arquivoDe(o, diz), () => { document.title = 'VozHQ Dublagem'; desenhar(); nuvemLogo() }); if (L.atual()) { document.title = o.titulo + ' · VozHQ'; if (tocar) L.rodar() }
+  await L.abrir(o, diz => arquivoDe(o, diz), () => { document.title = 'VozHQ Dublagem'; desenhar(); nuvemLogo() }); if (L.atual()) { document.title = o.titulo + ' · VozHQ'; if (tocar) L.rodar(); else if (!pag && o.biblia) L.abrirSumario() }
 }
 addEventListener('popstate', () => { if ($('janela').open) fechar(); if (L.atual()) L.sairLeitor() })
 const topo = () => { $('aoTopo').hidden = scrollY < 250 }; addEventListener('scroll', topo, { passive: true })
@@ -152,7 +154,7 @@ $('aoTopo').onclick = () => scrollTo({ top: 0, behavior: matchMedia('(prefers-re
 $('marca').onclick = e => { e.preventDefault(); scrollTo({ top: 0, behavior: 'smooth' }) }
 function opcoes(o) {
   const t = el('input', { type: 'text', value: o.titulo, id: 'opT' }), s = el('input', { type: 'text', value: o.serie || '', id: 'opS', list: 'series' }), an = el('input', { type: 'text', value: C.porExtenso(C.publicada(o)?.d), id: 'opA', placeholder: 'Ex.: 2001 ou julho de 2001' }), todas = el('input', { type: 'checkbox', checked: false }), fs = el('input', { type: 'text', value: C.fase(o), id: 'opF', placeholder: 'Ex.: Heróis Retornam' }), mg = el('input', { type: 'checkbox', checked: !!o.manga }), es = el('select', { id: 'opE' }, ESTANTES.map(([k, n]) => el('option', { value: k, selected: k === estanteDe(o) }, n)))
-  janela(o.titulo, el('div', { class: 'pe', style: 'margin:6px 0' }, el('button', { class: 'cheio', onclick: () => { fechar(); abrirObra(o, true) } }, o.visto ? 'Continuar' : 'Dublar'), el('button', { class: 'linha', onclick: () => { o.pagina = 1; o.fala = 0; o.lido = false; fechar(); abrirObra(o, true) } }, 'Reler do início')),
+  janela(o.titulo, el('div', { class: 'pe', style: 'margin:6px 0' }, el('button', { class: 'cheio', onclick: () => { fechar(); abrirObra(o, true) } }, o.visto ? 'Continuar' : 'Dublar'), ET.ehEtiope(o) ? el('button', { class: 'linha', onclick: () => { fechar(); mapaEtiope() } }, 'Mapa animado') : null, el('button', { class: 'linha', onclick: () => { o.pagina = 1; o.fala = 0; o.lido = false; fechar(); abrirObra(o, true) } }, 'Reler do início')),
     el('label', { htmlFor: 'opT' }, 'Título'), t, el('label', { htmlFor: 'opS' }, 'Série'), s, el('datalist', { id: 'series' }, [...new Set(obras.map(x => x.serie))].filter(Boolean).map(v => el('option', { value: v }))), el('label', { htmlFor: 'opA' }, 'Publicação original'), an, el('label', { htmlFor: 'opF' }, 'Fase'), fs, el('p', { class: 'fraco' }, { saga: 'Encontrada pelo nome da história.', nome: 'Ano encontrado no nome ou na pasta.', lida: 'Lida nas páginas da própria revista.', arquivo: 'Informada pelo arquivo.', pessoa: 'Informada por você.' }[C.publicada(o)?.de] || 'Ainda sem data: fica no fim da estante até ser encontrada.'), falta(o) ? el('p', {}, 'Nesta história, ' + falta(o) + '.') : null, (C.grupoDe(o, obras)?.obras.length > 1) ? el('label', { class: 'chave' }, 'Calcular as outras partes, uma por mês', todas) : null, el('label', { class: 'chave' }, 'Mangá, da direita para a esquerda', mg), el('label', { htmlFor: 'opE' }, 'Estante'), es,
     el('div', { class: 'pe' }, el('button', { class: 'cheio', onclick: async () => { const mudou = !!o.manga !== mg.checked; const dt = C.lerData(an.value); if (an.value.trim() && !dt) return recado('Escreva o ano ou o mês e o ano, como “julho de 2001”', 5000)
         const irmas = todas.checked && dt ? C.grupoDe(o, obras).obras.filter(x => x !== o) : [], antes = C.publicada(o)?.d || ''; if (dt !== antes) o.pub = dt ? { d: dt, de: 'pessoa' } : null
@@ -163,7 +165,7 @@ function opcoes(o) {
       o.demo ? null : el('button', { class: 'linha', onclick: () => P.enviarCopia(o, arquivoDe, () => opcoes(o)) }, 'Enviar uma cópia'),
       o.demo ? null : el('button', { class: 'linha', onclick: () => janela('Tirar da estante?', el('p', {}, `“${o.titulo}” sai deste aparelho, com o roteiro e o elenco dela.${o.caminho ? ' O arquivo na pasta do PC não é apagado.' : ''}`), el('div', { class: 'pe' }, el('button', { class: 'cheio', onclick: () => CD.pedir(`Digite a senha para tirar “${o.titulo}” da estante.`, async () => { await remover(o); fechar(); desenhar(); recado('Tirada da estante') }) }, 'Tirar da estante'), el('button', { class: 'linha', onclick: () => opcoes(o) }, 'Voltar'))) }, 'Tirar da estante')))
 }
-async function remover(o) { obras = obras.filter(x => x !== o); if (o.caminho) { const f = new Set(await banco.ler('geral', 'fora') || []); f.add(o.caminho); await banco.salvar('geral', 'fora', [...f]) } for (const l of ['obras', 'arquivos', 'capas']) await banco.apagar(l, o.id); await banco.apagarFaixa('roteiros', o.id + ':'); if (N.ligada()) { await banco.salvar('geral', 'foraNuvem', { ...await banco.ler('geral', 'foraNuvem'), [o.id]: Date.now() }); nuvemLogo() } }
+async function remover(o) { if (ET.ehEtiope(o)) await ET.naoRepor(); obras = obras.filter(x => x !== o); if (o.caminho) { const f = new Set(await banco.ler('geral', 'fora') || []); f.add(o.caminho); await banco.salvar('geral', 'fora', [...f]) } for (const l of ['obras', 'arquivos', 'capas']) await banco.apagar(l, o.id); await banco.apagarFaixa('roteiros', o.id + ':'); if (N.ligada()) { await banco.salvar('geral', 'foraNuvem', { ...await banco.ler('geral', 'foraNuvem'), [o.id]: Date.now() }); nuvemLogo() } }
 
 // ───────── importar ─────────
 async function impressao(f) { // identifica o mesmo arquivo em qualquer aparelho
@@ -419,7 +421,11 @@ async function guiaDosFonemas() { const r = await fetch('./demo/guia-dos-fonemas
 async function fonemas() { try { const o = obras.find(o => o.casa) || await guiaDosFonemas(); fechar(); abrirObra(o) } catch (e) { recado('Não consegui abrir o guia: ' + e.message, 6000) } }
 /** Na primeira vez, o guia entra sozinho na estante de documentos. */
 async function porGuia() { if (importando || L.atual()) return setTimeout(() => porGuia().catch(() => {}), 15000); if (await banco.ler('geral', 'guiaFonemas') || obras.some(o => o.casa)) return; await guiaDosFonemas() }
-const ACOES = { repetidas: () => varrerRepetidas(), atualizar: () => novidades(), nuvem: () => nuvem(), meudrive: () => meuDrive(), personagens: () => personagens(), receber: () => DI.digitar(importar), adicionar, ajustes: () => ajustes(), dicionario: w => dicionario(typeof w === 'string' ? w : ''), fonemas: () => fonemas(), apk: () => baixarApk(), novidades: () => novidades(), ajuda: () => ajuda(), cerebro: () => { ajustes(); $('cerebro').scrollIntoView(); }, historico: () => { fechar(); if (L.atual()) L.sairLeitor(); ver = 'lendo'; desenhar() }, bitoca: () => { fechar(); B.abrirPainel() } }
+/** A Bíblia que vem no app; se foi tirada da estante, volta. */
+async function biblia() { const o = await ET.porNaEstante(obras, true); fechar(); if (L.atual()?.id !== o.id) await abrirObra(o); else L.abrirSumario(); return o }
+const mapaEtiope = () => ET.mapa(async (livro, cap) => { if (!L.lugarNoSumario(livro, cap)) await biblia(); const p = L.lugarNoSumario(livro, cap); if (!p) return false; L.fecharCasa(); await L.irPagina(p, 0) })
+L.ligarMapa(mapaEtiope)
+const ACOES = { biblia: () => biblia(), mapaetiope: () => { fechar(); mapaEtiope() }, repetidas: () => varrerRepetidas(), atualizar: () => novidades(), nuvem: () => nuvem(), meudrive: () => meuDrive(), personagens: () => personagens(), receber: () => DI.digitar(importar), adicionar, ajustes: () => ajustes(), dicionario: w => dicionario(typeof w === 'string' ? w : ''), fonemas: () => fonemas(), apk: () => baixarApk(), novidades: () => novidades(), ajuda: () => ajuda(), cerebro: () => { ajustes(); $('cerebro').scrollIntoView(); }, historico: () => { fechar(); if (L.atual()) L.sairLeitor(); ver = 'lendo'; desenhar() }, bitoca: () => { fechar(); B.abrirPainel() } }
 function ajuda(abrir) {
   const lista = el('div'), b = el('input', { type: 'search', id: 'guiaBusca', placeholder: 'Buscar no guia', 'aria-label': 'Buscar no guia', oninput: () => des() })
   const item = (g, aberto) => el('details', { open: aberto }, el('summary', {}, g.t, g.desde === VERSAO ? el('span', { class: 'novo' }, 'Novo') : null), g.p ? el('p', {}, g.p) : null, g.passos ? el(g.id === 'bitoca' ? 'ul' : 'ol', {}, g.passos.map(p => el('li', {}, p))) : null, g.acao ? el('button', { class: 'linha', style: 'margin-bottom:16px', onclick: () => ACOES[g.acao]() }, 'Me leva lá') : null)
@@ -465,6 +471,7 @@ async function carregar() {
   capas.clear(); obras = await banco.todos('obras')
   for (const o of obras) if (/espantoso/i.test(o.titulo + o.serie) && /espantoso/i.test(o.arquivo || '')) { o.titulo = nomeBr(o.titulo); o.serie = nomeBr(o.serie); banco.salvar('obras', o.id, o).catch(() => {}) }
   try { const d = await (await fetch('./demo/obra.json')).json(); const prog = await banco.ler('geral', 'demo') || {}; for (const [k, r] of Object.entries(d.roteiros)) if (!await banco.ler('roteiros', k)) await banco.salvar('roteiros', k, r); obras.push({ ...d.obra, ...prog, demo: true }) } catch (e) { console.warn('demo', e) }
+  await ET.porNaEstante(obras).catch(e => console.warn('bíblia', e))
   desenhar()
 }
 // arquivos compartilhados pelo Android ou por "abrir com"

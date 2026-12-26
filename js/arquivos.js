@@ -6,6 +6,7 @@ export const ext = n => (n.toLowerCase().match(/\.([a-z0-9]+)$/) || [])[1] || ''
 const natural = new Intl.Collator('pt-BR', { numeric: true, sensitivity: 'base' }).compare
 import { acharColunas } from './colunas.js'
 import { abrirZip } from './zip.js'
+import { lerBiblia, paginarBiblia, sumarioBiblia } from './biblia.js'
 let pdfjs
 async function comPdf() { if (!pdfjs) { pdfjs = await import('../vendor/pdf.min.mjs'); pdfjs.GlobalWorkerOptions.workerSrc = base + 'vendor/pdf.worker.min.mjs' } return pdfjs }
 
@@ -59,6 +60,7 @@ export async function abrir(file) {
   if ((e === 'cbr' || e === 'rar') && real !== 'zip' || real === 'rar') { const r = await abrirRar(await file.arrayBuffer()); return montar(r.nomes, r.ler) }
   if (['cbz', 'zip', 'cbr', 'rar'].includes(e)) { const z = await abrirZip(file), por = new Map(z.map(f => [f.nome, f])), m = montar([...por.keys()], n => por.get(n).ler()), ci = z.find(f => /(^|\/)ComicInfo\.xml$/i.test(f.nome)); if (ci) { const x = await (await ci.ler()).text(), y = x.match(/<Year>\s*(\d{4})/)?.[1], me = x.match(/<Month>\s*(\d{1,2})/)?.[1]; if (y > 1800) m.data = me >= 1 && me <= 12 ? y + '-' + me.padStart(2, '0') : y; const tg = k => x.match(new RegExp('<' + k + '>([^<]+)'))?.[1]?.trim(), sr = tg('Series'); if (sr) m.interno = sr.replace(/&amp;/g, '&') + (tg('Number') ? ' ' + tg('Number') : '') + (tg('Year') ? ' (' + (tg('Month') ? tg('Month').padStart(2, '0') + '-' : '') + tg('Year') + ')' : '') } return m }
   if (IMG.test(file.name)) return { tipo: 'imagem', total: 1, pintar: (n, c, a) => pintarImagem(file, c, a), fechar() {} }
+  if (e === 'epub') { const b = await lerBiblia(file).catch(x => { console.warn('bíblia', x); return null }); if (b?.blocos.length) { const paginas = paginarBiblia(b.blocos); return { tipo: 'texto', biblia: true, total: paginas.length, paginas, linhas: paginas, capa: b.capa, sumario: sumarioBiblia(b.livros, paginas), verbetes: b.verbetes, imagem: b.imagem, fechar() {} } } }
   const texto = e === 'epub' ? await epub(file) : e === 'docx' ? await docx(file) : e === 'fb2' ? fb2(await ler(file)) : /^html?$/.test(e) ? html(await ler(file)) : ['txt', 'md'].includes(e) ? simples(await ler(file)) : null
   if (!texto) throw Error('Formato ainda não suportado.')
   const { capa, blocos } = texto, linhas = paginar(blocos), paginas = paginar(juntarLinhas(blocos)) // linhas: como o arquivo veio
