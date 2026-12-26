@@ -316,6 +316,9 @@ export const aoTerminar = f => { noFim = f }
 export async function rodar() {
   if (!doc) return; const eu = ++vez; A.ligar(); marcarTocar(true); trava()
   if (!falas.length) { const r = roteiroDe(obra, doc, n, { lona: doc.tipo === 'texto' ? null : copiar(arte) }); falas = daObra((await r.catch(() => ({ falas: [] }))).falas, obra); if (eu !== vez) return; desenharRoteiro() }
+  if (doc.biblia && !i) { // livro novo: a abertura com cena e resumo vem antes, e o texto curto da página não é repetido
+    esperar(); const r = await CB.aberturaNaLeitura(n); if (eu !== vez) return; if (r === false) return parar(); if (r) { const k = falas.findIndex((f, j) => j && f.genero !== 'intro'); if (k > 0) i = k; else if (falas.every((f, j) => !j || f.genero === 'intro')) i = falas.length }
+  }
   for (; i < falas.length; i++) {
     const f = falas[i]; mostrar(i)
     if (!f.texto.trim()) continue
@@ -458,8 +461,8 @@ export function estudio(nome) {
 // ───────── sumário ─────────
 export const fecharCasa = CB.fecharCasa
 /** Lê um texto do mapa com a voz escolhida para a Bíblia, mesmo sem o livro aberto. Devolve false se alguém mandou calar. */
-export async function narrarMapa(o, texto, { versiculo, depois, aoPalavra, aoComecar } = {}) {
-  if (tocando) parar(); A.ligar(); await prepararTexto()
+export async function narrarMapa(o, texto, { versiculo, depois, aoPalavra, aoComecar, junto } = {}) {
+  if (tocando && !junto) parar(); A.ligar(); await prepararTexto()
   const fala = t => ({ quem: 'Narrador', texto: t, emocao: 'Natural', forca: .5, genero: versiculo ? 'narrativa' : 'intro' }), p = { ...garantirPapel({ elenco: {}, ...o, biblia: true }, fala('')) }; if (p.voz.startsWith('sys:')) p.voz = NARRADOR_BIBLIA
   const modo = { ...op, leitura: 'biblia', capricho: true, atuacao: 0, ritmo: op.ritmo * .96 }, prep = A.preparar(fala(texto), p, modo)
   const r = A.dublar(prep, fala(texto), { aoPalavra, aoComecar: () => { aoComecar?.(); if (depois) setTimeout(() => A.preparar(fala(depois), p, modo).gravar(0, 3).catch(() => {}), 50) } }); return r
@@ -473,7 +476,7 @@ $('bSumario').onclick = abrirSumario; $('marcarVerso').onclick = CB.marcar
 async function irVersiculo(p, b, tocar) { const eu = doc; await irPagina(p, 0, false); if (doc !== eu) return; const k = b === undefined ? 0 : tocar ? b : Math.max(0, falas.findIndex(f => f.bloco === b)); if (tocar) tocarDe(Math.min(k, Math.max(0, falas.length - 1))); else if (k) mostrar(k, true) }
 CB.ligar({ irPagina: irVersiculo, pagina: () => n, falaAtual: () => falas[i], parar: () => { if (tocando) parar() }, narrador: () => obra?.elenco.Narrador, nomeDaVoz: v => v.startsWith('sys:') ? v.slice(4) : E.dublador(v).nome, vozes: () => estudio('Narrador'),
   trocarVoz: async ({ voz, ritmo }) => { const p = obra.elenco.Narrador; if (ritmo) p.ritmo = ritmo; if (voz) await darVoz('Narrador', voz); else await salvarObra(obra); ouvir('Narrador', p, 'No princípio, criou Deus o céu e a terra.').catch(e => recado(e.message)) },
-  dicionario: () => abrirDicionario(), mapa: () => abrirMapa(), sair: () => $('voltar').click() })
+  narrar: (t, x) => narrarMapa(obra, t, x), calar: () => A.parar(), dicionario: () => abrirDicionario(), mapa: () => abrirMapa(), sair: () => $('voltar').click() })
 /** Dicionário da Bíblia: primeiro as palavras desta página, depois a busca em todas. */
 export function abrirDicionario() {
   if (!doc?.verbetes?.length) return; if (tocando) parar()

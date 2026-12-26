@@ -1,7 +1,8 @@
 // VozHQ · Fonte única da versão, das novidades e da ajuda.
 // O guia e o Bitoca leem daqui: ao lançar uma versão, mude VERSAO, some um item em NOVIDADES e marque os tópicos novos com "desde".
-export const VERSAO = '4.7.0'
+export const VERSAO = '4.8.0'
 export const NOVIDADES = [
+  { v: '4.8.0', t: 'Cada livro da Bíblia tem uma abertura', data: '26/12/2026', itens: ['Toque em um livro: uma cena animada, do que ele trata e em que época', 'A voz da Bíblia lê o resumo, com o texto marcado', 'Na leitura contínua, a abertura aparece sozinha quando começa um livro novo'] },
   { v: '4.7.0', t: 'O mapa da Bíblia fala e mostra as cenas', data: '26/12/2026', itens: ['Cada parada do mapa explica o caminho e conta o acontecimento', 'Toque em Ouvir: a voz da Bíblia lê, e o texto fica marcado palavra por palavra', 'Cenas animadas: os muros de Jericó caem, a arca pousa, a torre sobe e muito mais'] },
   { v: '4.6.5', t: 'Moldura de madeira na Bíblia', data: '26/12/2026', itens: ['A tela da Bíblia e a página Papiro ganharam bordas de madeira'] },
   { v: '4.6.4', t: 'Bíblia em papiro', data: '26/12/2026', itens: ['A tela da Bíblia e a página Sépia agora têm cor e fibras de papiro, com letra em tinta marrom'] },

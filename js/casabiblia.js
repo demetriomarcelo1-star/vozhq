@@ -2,6 +2,7 @@
 import { $, el, icone, recado } from './util.js'
 import * as banco from './banco.js'
 import { lugarBiblia } from './biblia.js'
+import { RESUMOS } from './resumos.js'
 const simples = s => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/[’‘]/g, "'").toLowerCase()
 const ETIOPES = /^(Jubileus|Enoque|[123] Meqabyan|4 Baruc)$/
 const ABREV = { gn: 'Gênesis', gen: 'Gênesis', ex: 'Êxodo', lv: 'Levítico', nm: 'Números', dt: 'Deuteronômio', js: 'Josué', jz: 'Juízes', rt: 'Rute', '1sm': '1 Samuel', '2sm': '2 Samuel', '1rs': '1 Reis', '2rs': '2 Reis', '1cr': '1 Crônicas', '2cr': '2 Crônicas', ed: 'Esdras', ne: 'Neemias', tb: 'Tobias', jt: 'Judite', et: 'Ester', sl: 'Salmos', salmo: 'Salmos', pv: 'Provérbios de Salomão', ec: 'Eclesiastes', ct: 'Cântico dos Cânticos', sb: 'Sabedoria', eclo: 'Eclesiástico', is: 'Isaías', jr: 'Jeremias', lm: 'Lamentações', br: 'Baruc', ez: 'Ezequiel', dn: 'Daniel', os: 'Oseias', jl: 'Joel', am: 'Amós', ab: 'Abdias', jn: 'Jonas', mq: 'Miqueias', na: 'Naum', hc: 'Habacuc', sf: 'Sofonias', ag: 'Ageu', zc: 'Zacarias', ml: 'Malaquias', mt: 'Mateus', mc: 'Marcos', lc: 'Lucas', jo: 'João', at: 'Atos dos Apóstolos', rm: 'Romanos', '1cor': '1 Coríntios', '2cor': '2 Coríntios', gl: 'Gálatas', ef: 'Efésios', fl: 'Filipenses', fp: 'Filipenses', cl: 'Colossenses', '1ts': '1 Tessalonicenses', '2ts': '2 Tessalonicenses', '1tm': '1 Timóteo', '2tm': '2 Timóteo', tt: 'Tito', fm: 'Filêmon', hb: 'Hebreus', tg: 'Tiago', '1pd': '1 Pedro', '2pd': '2 Pedro', '1jo': '1 João', '2jo': '2 João', '3jo': '3 João', jd: 'Judas', ap: 'Apocalipse', en: 'Enoque', jub: 'Jubileus' }
@@ -14,9 +15,9 @@ export async function comecar(d, o) {
 }
 /** O livro ganhou uma edição nova: acha de novo a página de cada versículo marcado. */
 function reachar() { dados.marcas = dados.marcas.map(m => { const r = m.l && referencia(`${m.l} ${m.c},${m.v}`); return r?.b >= 0 ? { ...m, p: r.p, b: r.b } : m }) }
-export function acabar() { casa?.remove(); casa = null; doc = obra = null; busca++; $('leitor').removeAttribute('data-tema') }
+export function acabar() { fecharAbertura(false); visto = null; casa?.remove(); casa = null; doc = obra = null; busca++; $('leitor').removeAttribute('data-tema') }
 export const aberta = () => !!casa
-export function fecharCasa() { if (!casa) return; casa.remove(); casa = null; busca++; for (const id of ['palco', 'topo', 'base']) $(id).inert = false; $('bSumario').focus({ preventScroll: true }) }
+export function fecharCasa() { fecharAbertura(false); if (!casa) return; casa.remove(); casa = null; busca++; for (const id of ['palco', 'topo', 'base']) $(id).inert = false; $('bSumario').focus({ preventScroll: true }) }
 const nome = (l, c) => c ? c.nome : l?.nome || ''
 
 // ───────── aparência ─────────
@@ -66,6 +67,44 @@ async function procurar(q, eu, achou, solta) {
 }
 const trecho = (s, q, re) => { const k = s.length === simples(s).length ? simples(s).search(re) : -1; if (k < 0) return [s.slice(0, 180) + (s.length > 180 ? '…' : '')]; const i = Math.max(0, k - 70), f = Math.min(s.length, k + q.length + 100); return [(i ? '…' : '') + s.slice(i, k), el('mark', {}, s.slice(k, k + q.length)), s.slice(k + q.length, f) + (f < s.length ? '…' : '')] }
 
+// ───────── abertura de cada livro ─────────
+let abertura = null, visto = null
+const resumoDe = l => obra?.nativa === 'biblia' && l && !l.extra ? RESUMOS[l.nome] : null
+function fecharAbertura(r) { const a = abertura; if (!a) return; abertura = null; a.fim(r) }
+/** A leitura contínua chegou ao começo de um livro? Mostra e lê a abertura. Devolve null se não houver, true para seguir, false se a pessoa parou. */
+export async function aberturaNaLeitura(p) {
+  const l = doc?.sumario && lugarBiblia(doc.sumario, p).livro; if (!l || l.p !== p || !resumoDe(l)) return null
+  if (visto === l) { visto = null; return null }
+  return new Promise(ok => abrirLivro(l, ok))
+}
+/** Página do livro: cena animada, do que trata, em que época e os capítulos. Com seguir, lê em voz alta e continua no capítulo 1. */
+function abrirLivro(l, seguir, corpo, volta) {
+  fecharAbertura(false); const [cena, trata, epoca] = resumoDe(l), partes = [['Do que trata', trata], ['Em que época', epoca]].map(([r, t]) => ({ r, t, ws: t.split(/\s+/).map(w => el('w', {}, w)) }))
+  let vez = 0, lendo = false, parar = () => {}, vivo = true
+  const tela = el('canvas', { role: 'img', 'aria-label': 'Cena animada do livro ' + l.nome }), leg = el('p', { class: 'legB', hidden: true }), bOuvir = el('button', { class: 'forteB', onclick: () => lendo ? cala() : le(0) })
+  const rot = () => bOuvir.replaceChildren(icone(lendo ? 'pausa' : 'play'), lendo ? 'Parar' : 'Ouvir o resumo'), limpa = () => { leg.hidden = true; raiz.querySelectorAll('.on').forEach(x => x.classList.remove('on')) }
+  const cala = () => { vez++; lendo = false; limpa(); rot(); if (seguir) fecharAbertura(false); else h.calar() }
+  const frases = p => { if (p.fr) return p.fr; p.fr = []; let a = 0, k = 0; const ws = p.t.split(/\s+/), mx = innerWidth < 700 ? 60 : 95; ws.forEach((w, j) => { k += w.length + 1; if (/[.!?:]$/.test(w) && k > 24 || /[,;]$/.test(w) && k > mx * .66 || k > mx) { p.fr.push([a, j]); a = j + 1; k = 0 } }); if (a < ws.length) p.fr.push([a, ws.length - 1]); return p.fr }
+  const palavra = (p, k) => { raiz.querySelector('w.on')?.classList.remove('on'); const w = p.ws[k]; if (!w) return; w.classList.add('on'); const [a, z] = frases(p).find(f => k <= f[1]) || frases(p).at(-1); leg.hidden = false; leg.replaceChildren(...p.ws.slice(a, z + 1).flatMap((x, j) => [j ? ' ' : '', j + a === k ? el('b', {}, x.textContent) : x.textContent])) }
+  async function le(j) {
+    const eu = ++vez; if (!seguir) h.parar(); lendo = true; rot(); limpa(); const demora = setTimeout(() => { if (eu === vez) { leg.hidden = false; leg.textContent = 'Preparando a voz' } }, 700)
+    try { for (; j < partes.length; j++) { const p = partes[j], ok = await h.narrar(p.t, { junto: !!seguir, depois: partes[j + 1]?.t, aoComecar: () => clearTimeout(demora), aoPalavra: k => eu === vez && palavra(p, k) }); if (eu !== vez) return; if (!ok) return cala(); await new Promise(r => setTimeout(r, 450)); if (eu !== vez) return } }
+    catch (e) { if (eu !== vez) return; recado('A voz não abriu: ' + e.message, 6000) } finally { clearTimeout(demora) }
+    lendo = false; limpa(); rot(); if (seguir) fecharAbertura(true)
+  }
+  const c1 = l.caps[0], raiz = el('section', { id: 'aberturaLivro', 'aria-label': 'Abertura do livro ' + l.nome },
+    el('header', {}, el('button', { class: 'linhaB volta', onclick: () => seguir ? cala() : (fecharAbertura(false), volta?.()) }, icone('esq'), seguir ? 'Parar' : 'Livros')),
+    el('div', { class: 'cenaB' }, tela, leg), el('div', { class: 'tituloB' }, el('h2', {}, l.nome), ETIOPES.test(l.nome) ? el('i', {}, 'próprio da Bíblia etíope') : null),
+    el('div', { class: 'acoesB' }, seguir ? el('button', { class: 'forteB', onclick: () => fecharAbertura(true) }, 'Pular o resumo') : bOuvir, seguir ? null : el('button', { class: 'linhaB', onclick: () => { visto = l; ir(l.p, undefined, true) } }, 'Ouvir o livro'), seguir || !c1 ? null : el('button', { class: 'linhaB', onclick: () => ir(c1.p) }, 'Ler')),
+    el('div', { class: 'textoB' }, partes.map((p, j) => el('section', {}, el('h3', {}, p.r), el('p', {}, ...p.ws.flatMap((w, k) => k ? [' ', w] : [w]))))),
+    corpo ? el('h3', { class: 'capsT' }, 'Capítulos') : null, corpo)
+  rot(); const onde = casa || $('leitor'); if (casa) for (const x of casa.children) x.hidden = true; else for (const id of ['palco', 'topo', 'base']) $(id).inert = true
+  onde.append(raiz); onde.scrollTop = 0; raiz.querySelector('.volta').focus({ preventScroll: true })
+  import('./cenas.js').then(m => { if (vivo) parar = m.tocarCena(tela, cena, () => !leg.hidden) }).catch(e => { console.warn('cena', e); raiz.querySelector('.cenaB').hidden = true })
+  abertura = { fim: r => { const calar = lendo && !(seguir && r); vivo = false; vez++; lendo = false; parar(); if (calar || seguir) h.calar(); raiz.remove(); if (casa) for (const x of casa.children) x.hidden = false; else for (const id of ['palco', 'topo', 'base']) $(id).inert = false; seguir?.(r) } }
+  if (seguir) le(0)
+}
+
 // ───────── tela ─────────
 const ir = (p, b, tocar) => { fecharCasa(); return h.irPagina(p, b, tocar) }
 const cartao = (rot, corpo, p, b) => el('button', { class: 'verso', onclick: () => ir(p, b) }, el('b', {}, rot), el('span', {}, ...corpo))
@@ -74,8 +113,9 @@ export function abrirCasa(foco) {
   const lista = el('div', { class: 'listaBiblia' }), campo = el('input', { type: 'search', id: 'buscaBiblia', placeholder: 'João 3,16 ou uma palavra', 'aria-label': 'Procurar livro, capítulo, versículo ou palavra', autocomplete: 'off' })
   const abas = [['livros', 'Livros'], ['marcas', 'Marcados'], ['pagina', 'Voz e letra']].map(([k, t]) => el('button', { 'data-k': k, onclick: () => mostrar(k) }, t))
   const titulo = t => el('h3', {}, t)
-  const caps = l => el('div', { class: 'capsBiblia' + (l.caps[0]?.largo ? ' largos' : '') }, l.caps[0]?.largo ? null : el('button', { class: 'intro', onclick: () => ir(l.p) }, 'Apresentação'), ...l.caps.map(c => el('button', { 'aria-label': c.nome + (dados.lidos[l.nome + '|' + c.n] ? ', lido' : ''), class: dados.lidos[l.nome + '|' + c.n] ? 'lido' : null, 'aria-current': c === aqui.cap ? 'true' : null, onclick: () => ir(c.p) }, c.n)))
+  const caps = l => el('div', { class: 'capsBiblia' + (l.caps[0]?.largo ? ' largos' : '') }, l.caps[0]?.largo ? null : resumoDe(l) ? null : el('button', { class: 'intro', onclick: () => ir(l.p) }, 'Apresentação'), ...l.caps.map(c => el('button', { 'aria-label': c.nome + (dados.lidos[l.nome + '|' + c.n] ? ', lido' : ''), class: dados.lidos[l.nome + '|' + c.n] ? 'lido' : null, 'aria-current': c === aqui.cap ? 'true' : null, onclick: () => ir(c.p) }, c.n)))
   const livro = l => { const li = l.caps.filter(c => dados.lidos[l.nome + '|' + c.n]).length, d = el('details', { name: 'livrosBiblia' }, el('summary', { 'aria-current': l === aqui.livro ? 'true' : null }, el('b', {}, l.nome), nat && ETIOPES.test(l.nome) ? el('i', {}, 'próprio da Bíblia etíope') : null, el('small', {}, l.extra ? '' : li ? `${li} de ${l.caps.length}` : l.caps.length + (l.caps.length === 1 ? ' capítulo' : ' capítulos'))))
+    if (resumoDe(l)) { const s = d.firstChild; s.onclick = e => { e.preventDefault(); const y = casa.scrollTop; abrirLivro(l, null, caps(l), () => { casa.scrollTop = y; s.focus({ preventScroll: true }) }) }; return d }
     d.ontoggle = () => { if (d.open && d.children.length < 2) d.append(caps(l)) }; if (l === aberto) d.open = true; return d }
   const mostrar = k => { busca++; for (const b of abas) b.setAttribute('aria-pressed', String(b.dataset.k === k))
     if (k === 'marcas') return lista.replaceChildren(...dados.marcas.length ? [...dados.marcas].sort((a, b) => a.p - b.p || a.b - b.b).map(m => cartao(m.ref, [m.t], m.p, m.b)) : [el('p', { class: 'vazioB' }, 'Nenhum versículo marcado. Durante a leitura, toque em “Marcar” para guardar o versículo aqui.')])

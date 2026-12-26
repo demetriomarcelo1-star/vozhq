@@ -121,7 +121,7 @@ const NOMES = { Ain: 'Aín', Reum: 'Reúm', Geon: 'Geôn', Jeiel: 'Jeiél', Abia
 const nomes = s => s.replace(/(?<!\p{L})\p{Lu}\p{L}+/gu, w => Object.hasOwn(NOMES, w) ? NOMES[w] : w).replace(H_MUDO, (_, v) => v.toUpperCase()).replace(/(?<=\p{L})-h(?=[aeiou])/gu, '-')
 /** Antes das regras gerais: referências, nomes de livros com número e sinais que não se leem. */
 export function textoBiblia(s) {
-  return nomes(s).replace(/[†‡]/g, '').replace(/[[\]]/g, '').replace(/(?:\.\s?){4,}/g, '... ').replace(/https?:\/\/\S+/g, 'endereço escrito na página')
+  return nomes(s).replace(/(?<!\p{L})ge[’'‘ʽ]?ez(?!\p{L})/giu, 'guêez').replace(/[†‡]/g, '').replace(/[[\]]/g, '').replace(/(?:\.\s?){4,}/g, '... ').replace(/https?:\/\/\S+/g, 'endereço escrito na página')
     .replace(new RegExp(`(?<![\\d\\p{L}])([1-4]) (${LIVRO})(?!\\p{L})`, 'gu'), (m, n, l) => ORDEM[n] + (FEM.has(l) ? 'a carta ' : 'o livro ') + POR[l])
     .replace(/(?<![\d.])(\d{1,3}),(\d{1,3})\s?-\s?(\d{1,3})(?!\d)/g, 'capítulo $1, versículos $2 a $3').replace(/(?<![\d.])(\d{1,3}),(\d{1,3})(?![\d,])/g, 'capítulo $1, versículo $2')
     .replace(/^(\p{Ll})/u, c => c.toUpperCase()).replace(/ {2,}/g, ' ').trim()
