@@ -468,6 +468,7 @@ export async function narrarMapa(o, texto, { versiculo, depois, aoPalavra, aoCom
   const r = A.dublar(prep, fala(texto), { aoPalavra, aoComecar: () => { aoComecar?.(); if (depois) setTimeout(() => A.preparar(fala(depois), p, modo).gravar(0, 3).catch(() => {}), 50) } }); return r
 }
 let abrirMapa; export const ligarMapa = f => abrirMapa = f
+let abrirPartilha; export const ligarPartilha = f => abrirPartilha = f
 /** Página onde começa o capítulo: “Gênesis”, “11”. */
 export function lugarNoSumario(livro, cap) { const l = doc?.sumario?.find(x => x.nome === livro); return l ? (l.caps.find(c => String(c.n) === cap) || l).p : 0 }
 export function abrirSumario() { if (doc?.sumario) CB.abrirCasa(true) }
@@ -476,7 +477,7 @@ $('bSumario').onclick = abrirSumario; $('marcarVerso').onclick = CB.marcar
 async function irVersiculo(p, b, tocar) { const eu = doc; await irPagina(p, 0, false); if (doc !== eu) return; const k = b === undefined ? 0 : tocar ? b : Math.max(0, falas.findIndex(f => f.bloco === b)); if (tocar) tocarDe(Math.min(k, Math.max(0, falas.length - 1))); else if (k) mostrar(k, true) }
 CB.ligar({ irPagina: irVersiculo, pagina: () => n, falaAtual: () => falas[i], parar: () => { if (tocando) parar() }, narrador: () => obra?.elenco.Narrador, nomeDaVoz: v => v.startsWith('sys:') ? v.slice(4) : E.dublador(v).nome, vozes: () => estudio('Narrador'),
   trocarVoz: async ({ voz, ritmo }) => { const p = obra.elenco.Narrador; if (ritmo) p.ritmo = ritmo; if (voz) await darVoz('Narrador', voz); else await salvarObra(obra); ouvir('Narrador', p, 'No princípio, criou Deus o céu e a terra.').catch(e => recado(e.message)) },
-  narrar: (t, x) => narrarMapa(obra, t, x), calar: () => A.parar(), dicionario: () => abrirDicionario(), mapa: () => abrirMapa(), sair: () => $('voltar').click() })
+  narrar: (t, x) => narrarMapa(obra, t, x), calar: () => A.parar(), dicionario: () => abrirDicionario(), mapa: () => abrirMapa(), compartilhar: () => abrirPartilha(), sair: () => $('voltar').click() })
 /** Dicionário da Bíblia: primeiro as palavras desta página, depois a busca em todas. */
 export function abrirDicionario() {
   if (!doc?.verbetes?.length) return; if (tocando) parar()

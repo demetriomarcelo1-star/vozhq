@@ -1,7 +1,8 @@
 // VozHQ · Fonte única da versão, das novidades e da ajuda.
 // O guia e o Bitoca leem daqui: ao lançar uma versão, mude VERSAO, some um item em NOVIDADES e marque os tópicos novos com "desde".
-export const VERSAO = '4.8.0'
+export const VERSAO = '4.8.1'
 export const NOVIDADES = [
+  { v: '4.8.1', t: 'Compartilhar a Bíblia por QR code', data: '26/12/2026', itens: ['Na tela da Bíblia, toque em Compartilhar: o QR code abre a Bíblia no outro aparelho', 'O mapa abre de um jeito novo, para tablets e celulares que recusavam o anterior', 'Se o mapa falhar, o app diz o motivo e deixa tentar de novo'] },
   { v: '4.8.0', t: 'Cada livro da Bíblia tem uma abertura', data: '26/12/2026', itens: ['Toque em um livro: uma cena animada, do que ele trata e em que época', 'A voz da Bíblia lê o resumo, com o texto marcado', 'Na leitura contínua, a abertura aparece sozinha quando começa um livro novo'] },
   { v: '4.7.0', t: 'O mapa da Bíblia fala e mostra as cenas', data: '26/12/2026', itens: ['Cada parada do mapa explica o caminho e conta o acontecimento', 'Toque em Ouvir: a voz da Bíblia lê, e o texto fica marcado palavra por palavra', 'Cenas animadas: os muros de Jericó caem, a arca pousa, a torre sobe e muito mais'] },
   { v: '4.6.5', t: 'Moldura de madeira na Bíblia', data: '26/12/2026', itens: ['A tela da Bíblia e a página Papiro ganharam bordas de madeira'] },
