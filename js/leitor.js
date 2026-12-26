@@ -125,10 +125,11 @@ export async function textoDaPagina(d, p, giro = 0) { if (d.texto && !giro) { co
 export const umNarrador = o => !!o?.biblia || leituraDe(o) === 'doc' || leituraDe(o) === 'livro' && op.umNarrador !== false
 const daObra = (fs, o) => umNarrador(o) ? fs.map(f => ({ ...f, quem: 'Narrador', emocao: f.travado ? f.emocao : 'Natural', forca: f.travado ? f.forca : .5, certeza: 1 })) : fs
 const chaveNarrador = o => o?.biblia ? 'vozhq.narradorBiblia' : ({ livro: 'vozhq.narradorLivro', doc: 'vozhq.narradorDoc' })[leituraDe(o)] || 'vozhq.narrador'
-const NARRADOR_BIBLIA = 'helena'
+const NARRADOR_BIBLIA = 'elias' // grave e lento
 const NARRADOR_LIVRO = 'helena' // de dez vozes, a mais brasileira nas vogais fracas e no L final, sem chiado no S, com 2 palavras trocadas em 273
 export function garantirPapel(o, f) {
   if (f.quem === 'Narrador' && umNarrador(o) && o.elenco.Narrador?.livro !== 2) { const de = o.elenco.Narrador, sua = de && !['augusto', 'cecilia'].includes(de.voz) && de.voz !== localStorage.getItem('vozhq.narrador'); return o.elenco.Narrador = { ...(sua ? de : { voz: localStorage.getItem(chaveNarrador(o)) || (o.biblia ? NARRADOR_BIBLIA : NARRADOR_LIVRO), tom: 1, ritmo: 1, efeito: null }), livro: 2 } } // a voz que você escolheu à mão fica
+  if (f.quem === 'Narrador' && o.biblia && o.elenco.Narrador.voz === 'helena' && !localStorage.getItem('vozhq.narradorBiblia')) { Object.assign(o.elenco.Narrador, { voz: NARRADOR_BIBLIA, efeito: null }) } // Bíblia aberta antes da voz grave; a voz escolhida à mão fica
   const p = o.elenco[f.quem]; if (p && !(p.auto && /^Voz \d/.test(f.quem) && ['otavio', 'morgana'].includes(p.voz) && !/divino|monstro/.test(p.auto)) && !(p.auto && E.reconhecer(f.quem)?.novo)) return p
   if (f.quem === 'Narrador') return o.elenco[f.quem] = { voz: localStorage.getItem('vozhq.narrador') || 'augusto', tom: 1, ritmo: 1, efeito: null }
   const usados = new Set(Object.values(o.elenco).map(x => x.voz)), d = D.perfilDe(o.memoria, f.quem) || {}, x = f.perfil || {}

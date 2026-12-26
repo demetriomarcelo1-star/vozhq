@@ -87,7 +87,7 @@ function gravar(texto, voz, ritmoGerado, passos, canto = 1, silencio = 400, desv
   const k = [texto, voz.id, JSON.stringify(voz.mix), ritmoGerado.toFixed(2), canto.toFixed(2), silencio, desvio.toFixed(3)].join('|')
   if (cache.has(k)) { const v = cache.get(k); cache.delete(k); cache.set(k, v); apressar(v.pedido, pr); return v } // o mesmo trecho nunca é gravado duas vezes, mesmo que o capricho mude no caminho
   const m = { texto, mix: voz.mix, ritmo: ritmoGerado, passos }
-  const cru = pedir(m, pr), p = cru.then(async r => ({ ...r, audio: await acabamento(r.audio, [r.taxa, texto, silencio, canto, voz.altura, desvio]) }))
+  const cru = pedir(m, pr), p = cru.then(async r => ({ ...r, audio: await acabamento(r.audio, [r.taxa, texto, silencio, canto, voz.altura, desvio, voz.estica]) }))
   p.pedido = cru.pedido; p.catch(() => cache.delete(k)); cache.set(k, p); if (cache.size > 60) cache.delete(cache.keys().next().value)
   return p
 }
@@ -104,7 +104,7 @@ export function preparar(fala, elenco, op) {
   if (elenco.efeito !== undefined && elenco.efeito !== null) voz.efeito = elenco.efeito
   if (['livro', 'doc', 'biblia'].includes(op.leitura) && voz.id === 'helena') voz.mix = NARRADORA
   const r = interpretar(fala, voz, op); if (op.leitura === 'livro' || op.leitura === 'doc') { r.silencio = Math.round(220 / Math.max(.8, op.ritmo || 1)); r.pausa = Math.round(260 / Math.max(.8, op.ritmo || 1)) } // leitura corrida: respira no ponto e segue
-  if (op.leitura === 'biblia') { const g = generoDe(fala.genero), k = Math.max(.8, op.ritmo || 1); r.ritmo *= g.ritmo; r.canto *= g.canto; r.silencio = Math.round(g.ponto / k); r.pausa = Math.round((/[,\p{L}]$/u.test(fala.texto) && fala.genero !== 'titulo' ? g.ponto * .5 : g.verso) / k) } // versículo que continua no seguinte quase não para
+  if (op.leitura === 'biblia') { const g = generoDe(fala.genero), k = Math.max(.8, op.ritmo || 1) * voz.ritmo; r.ritmo = Math.max(voz.estica ? .84 * Math.min(1, (op.ritmo || 1) / .96) : 0, r.ritmo * g.ritmo); r.canto *= g.canto; r.silencio = Math.round(g.ponto / k); r.pausa = Math.round((/[,\p{L}]$/u.test(fala.texto) && fala.genero !== 'titulo' ? g.ponto * .5 : g.verso) / k * (voz.estica || 1)) } // versículo que continua no seguinte quase não para; gerada devagar demais a voz repete palavras, então Elias é gerado em ritmo seguro e esticado no acabamento
   const partes = respirar(paraFala(fala.texto, op.leitura), 210, estado.custo > .8)
   // A altura muda na reprodução; o ritmo é compensado na geração para a fala não encolher.
   return { receita: r, voz, partes, leitura: op.leitura, gravar: (i, pr) => gravar(partes[i], voz, r.ritmo / r.tom, op.passos > 6 ? op.passos : op.capricho && estado.custo && estado.custo < .3 ? 8 : estado.custo > .95 ? 4 : 5, r.canto, Math.round(r.silencio * r.tom), r.desvio, pr) }

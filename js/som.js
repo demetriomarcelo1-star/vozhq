@@ -34,8 +34,8 @@ export function melodia(a, taxa) {
  * Muda a melodia sem mudar a voz: recorta ciclo por ciclo e os recoloca mais juntos (agudo) ou mais afastados (grave).
  * O timbre fica intacto; esticar o som, como num disco mais rápido, faria parecer outra pessoa. razao(i) = altura no instante i (10 ms).
  */
-export function mudarAltura(a, taxa, m, razao) {
-  const n = a.length, h = taxa / 100, em = p => Math.min(m.length - 1, Math.max(0, p / h | 0)), marcas = [], per = []
+export function mudarAltura(a, taxa, m, razao, estica = 1) { // estica: 1.13 deixa a fala 13% mais longa, no mesmo timbre
+  const n = a.length, fim = Math.round(n * estica), h = taxa / 100, em = p => Math.min(m.length - 1, Math.max(0, p / h | 0)), marcas = [], per = []
   let p = 0, solto = true
   while (p < n) {
     const f = m[em(p)], T = f ? taxa / f : h; let q = p
@@ -43,26 +43,26 @@ export function mudarAltura(a, taxa, m, razao) {
     if (marcas.length && q <= marcas.at(-1)) q = marcas.at(-1) + (T / 2 | 0)
     marcas.push(q | 0); per.push(T); solto = !f; p = q + T
   }
-  const out = new Float32Array(n), soma = new Float32Array(n); let t = marcas[0] || 0, k = 0
-  while (t < n) {
-    while (k + 1 < marcas.length && Math.abs(marcas[k + 1] - t) <= Math.abs(marcas[k] - t)) k++
+  const out = new Float32Array(fim), soma = new Float32Array(fim); let t = (marcas[0] || 0) * estica, k = 0
+  while (t < fim) {
+    const s = t / estica; while (k + 1 < marcas.length && Math.abs(marcas[k + 1] - s) <= Math.abs(marcas[k] - s)) k++
     const T = per[k], voz = m[em(marcas[k])], L = Math.round(T), c = marcas[k], o = Math.round(t)
-    for (let i = -L; i <= L; i++) { const x = c + i, y = o + i; if (x < 0 || y < 0 || x >= n || y >= n) continue; const w = .5 + .5 * Math.cos(Math.PI * i / (L + 1)); out[y] += a[x] * w; soma[y] += w }
-    t += voz ? T / razao(em(t)) : T
+    for (let i = -L; i <= L; i++) { const x = c + i, y = o + i; if (x < 0 || y < 0 || x >= n || y >= fim) continue; const w = .5 + .5 * Math.cos(Math.PI * i / (L + 1)); out[y] += a[x] * w; soma[y] += w }
+    t += voz ? T / razao(em(s)) : T
   }
-  for (let i = 0; i < n; i++) out[i] /= Math.max(.35, soma[i])
+  for (let i = 0; i < fim; i++) out[i] /= Math.max(.35, soma[i])
   return out
 }
 /** Entonação e altura: abre a melodia em torno da altura própria do personagem, que não muda de uma fala para outra. */
-export function entonar(a, taxa, canto, alvo = 0, desvio = 1) {
+export function entonar(a, taxa, canto, alvo = 0, desvio = 1, estica = 1) {
   if (a.length < taxa * .25) return a
   const m = melodia(a, taxa), v = [...m].filter(x => x).sort((p, q) => p - q); if (v.length < 12) return a
   const med = v[v.length >> 1], n = m.length, s = new Float32Array(n); let ult = 0, vista = false
   for (let i = 0; i < n; i++) { const d = m[i] ? 12 * Math.log2(m[i] / med) : 99; if (Math.abs(d) < 9) { if (!vista) { s.fill(d, 0, i); vista = true } ult = d } else m[i] = 0; s[i] = ult }
   const liso = (y, r) => y.map((_, i) => { let t = 0, c = 0; for (let k = Math.max(0, i - r); k <= Math.min(n - 1, i + r); k++) { t += y[k]; c++ } return t / c })
   const onda = liso(liso(s, 4), 4).map(d => Math.max(-3, Math.min(3, d * (canto - 1)))), meta = (alvo || med) * desvio
-  let volta = Math.max(-10, Math.min(8, 12 * Math.log2(meta / med))); if (Math.abs(canto - 1) < .04 && Math.abs(volta) < .15) return a
-  const fazer = () => mudarAltura(a, taxa, m, i => 2 ** ((volta + onda[i]) / 12)), fica = fazer(), w = [...melodia(fica, taxa)].filter(x => x).sort((p, q) => p - q), erro = w.length > 12 ? 12 * Math.log2(meta / w[w.length >> 1]) : 0
+  let volta = Math.max(-10, Math.min(8, 12 * Math.log2(meta / med))); if (estica === 1 && Math.abs(canto - 1) < .04 && Math.abs(volta) < .15) return a
+  const fazer = () => mudarAltura(a, taxa, m, i => 2 ** ((volta + onda[i]) / 12), estica), fica = fazer(), w = [...melodia(fica, taxa)].filter(x => x).sort((p, q) => p - q), erro = w.length > 12 ? 12 * Math.log2(meta / w[w.length >> 1]) : 0
   if (Math.abs(erro) < .7 || Math.abs(erro) > 9) return fica // confere o resultado: se ainda saiu do lugar, corrige mais uma vez
   volta = Math.max(-12, Math.min(9, volta + erro)); return fazer()
 }
@@ -74,4 +74,4 @@ function aparar(a) { // tira silêncio das pontas e normaliza o volume percebido
   const f = Math.min(400, a.length >> 2); for (let k = 0; k < f; k++) { a[k] *= k / f; a[a.length - 1 - k] *= k / f }
   return a
 }
-export const acabar = (a, taxa, texto, silencio, canto, altura, desvio) => aparar(entonar(aparar(pausar(a, taxa, silencio, pontosDe(texto))), taxa, canto, altura, desvio))
+export const acabar = (a, taxa, texto, silencio, canto, altura, desvio, estica) => aparar(entonar(aparar(pausar(a, taxa, silencio, pontosDe(texto))), taxa, canto, altura, desvio, estica))
