@@ -83,6 +83,32 @@ export const GENEROS = {
   intro: { rot: 'Introdução', ritmo: 1, canto: 1, ponto: 280, verso: 420 },
 }
 export const generoDe = g => GENEROS[g] || GENEROS.intro
+/** Emoção do versículo, tirada das palavras dele. canto: melodia; calma: fala mais longa; vol: força; pausa: silêncio depois; desvio: inclina a altura; sala: eco leve. */
+export const TONS = {
+  sereno: { canto: 1.37, calma: 1, vol: 1, pausa: 1, desvio: 1, sala: 0 },
+  lamento: { canto: 1.20, calma: 1.09, vol: .87, pausa: 1.35, desvio: .965, sala: .04 },
+  ira: { canto: 1.85, calma: .97, vol: 1.17, pausa: 1.1, desvio: 1.02, sala: .06 },
+  louvor: { canto: 2.02, calma: .97, vol: 1.12, pausa: 1.05, desvio: 1.04, sala: .06 },
+  suplica: { canto: 1.85, calma: 1.05, vol: .95, pausa: 1.25, desvio: 1.025, sala: .03 },
+  consolo: { canto: 1.51, calma: 1.06, vol: .9, pausa: 1.2, desvio: .985, sala: 0 },
+  assombro: { canto: 1.71, calma: 1.06, vol: 1.06, pausa: 1.25, desvio: .98, sala: .1 },
+  pergunta: { canto: 1.85, calma: 1, vol: 1.02, pausa: 1.12, desvio: 1.015, sala: 0 },
+  exclama: { canto: 1.85, calma: .98, vol: 1.12, pausa: 1.1, desvio: 1.02, sala: .03 },
+}
+const P = s => new RegExp('(?<!\\p{L})(?:' + s + ')(?!\\p{L})', 'giu')
+const SINAIS = [ // na ordem de desempate
+  ['louvor', P('louvai|louvem|louvarei|louvor(?:es)?|aleluia|cantai|cantarei|alegrai-vos|alegrem-se|regozijai|regozij\\p{L}+|exulta\\p{L}*|j[úu]bilo|hosana|bendizei|bendize|bendirei|bendito (?:seja|[ée]s|o)|gl[óo]ria a deus|bem-aventurad\\p{L}+|gra[çc]as (?:ao|a deus|vos dou|te dou)')],
+  ['suplica', P('miseric[óo]rdia de mim|tem piedade|tende piedade|compadece-te|livra-me|livrai-me|salva-me|ouve-me|ouve,? senhor|ouvi,? senhor|socorre\\p{L}*|clam(?:o|ei|arei|aram|ou) (?:a ti|ao senhor)|n[ãa]o me desampares|desamparaste|rogo-te|suplico\\p{L}*|perdoa\\p{L}*|escuta a minha|inclina o teu ouvido')],
+  ['lamento', P('chor(?:ou|aram|ai|ei|arei|ar|ando|o|ar[ãa]o|ava|avam)|pranto|pranteou|prantea\\p{L}+|l[áa]grimas|luto|gemid\\p{L}+|gemendo|lament\\p{L}+|amargura|amargamente|triste|tristeza|desolad\\p{L}+|desola[çc][ãa]o|expirou|sepultaram|agonia|angústias?|afli[çc][ãa]o')],
+  ['ira', P('furor|indigna[çc][ãa]o|minha ira|ira d[eo]\\p{L}*|ira|irad[oa]|maldit[oa]s?|castigarei|destruirei|exterminarei|vingan[çc]a|ai de v[óo]s|ai d[aeo]\\p{L}*|ai daquel\\p{L}+|perecer[ãa]o|abomina[çc][ãa]o|abomina[çc][õo]es|devorar[áa]|ferirei|hip[óo]critas|ra[çc]a de v[íi]boras')],
+  ['consolo', P('n[ãa]o temas|n[ãa]o temais|consol\\p{L}+|meus? filhinhos?|filhinhos|car[íi]ssimos?|amados|minha paz|paz seja|a paz|descansareis|ternura|mans\\p{L}+|nos amou|vos amei|meu amor|perdoad[oa]s?|curad[oa]')],
+  ['assombro', P('eis que|vi um|vi outro|vi e|vis[ãa]o|trov(?:[ãa]o|[õo]es)|rel[âa]mpagos?|resplandec\\p{L}+|resplendor|terremoto|querubins|serafins|trombetas?|anjo d[oe]\\p{L}*|ressuscit\\p{L}+|milagres?|prod[íi]gios?|faça-se|sinais do c[ée]u|abismo')],
+]
+export function tomDoVersiculo(t, genero = '') {
+  if (genero === 'titulo' || genero === 'intro' || genero === 'nota' || genero === 'alt') return 'sereno'
+  let m = '', q = 0; for (const [k, r] of SINAIS) { const n = (t.match(r) || []).length * (k === 'assombro' || k === 'consolo' ? .8 : 1); if (n > q) { m = k; q = n } }
+  return m || (/\?/.test(t) ? 'pergunta' : /!/.test(t) ? 'exclama' : 'sereno')
+}
 /** Uma fala por versículo, sempre do narrador. A gravura não é lida. */
 export function falasBiblia(blocos) {
   return blocos.flatMap((b, bloco) => b.t === 'img' || b.g === 'onde' || !/[\p{L}\d]/u.test(b.s) ? [] : [{ quem: 'Narrador', texto: b.s, bloco, ini: 0, fim: b.s.length, emocao: 'Natural', forca: .5, certeza: 1, genero: b.t === 'h' ? 'titulo' : b.g || 'intro', ...b.v && { v: b.v }, ...b.t === 'h' && { tipo: 'titulo' } }])

@@ -6,11 +6,11 @@ export { GENIOS }
 // Estilos-base do Supertonic 3: F1–F5 = 0–4 · M1–M5 = 5–9. Misturar estilos cria timbres inéditos.
 // mix: {estilo: peso} · tom: altura (muda também o "tamanho" da voz) · ritmo: velocidade natural
 // Altura natural de cada voz (Hz), medida em frases neutras com testes/ancora.cjs: toda fala volta para ela.
-const ALTURA = { augusto: 117, elias: 107, cecilia: 165, rafael: 115, bruno: 109, dante: 91, otavio: 98, ciro: 105, murilo: 124, heitor: 101, gael: 131, caio: 131, teo: 127, seu_nilo: 90, anselmo: 102, zeca: 120, trovao: 91, rochedo: 103, brutus: 91, tonhao: 90, lauro: 131, abismo: 89, mk7: 110, orion: 115, helena: 172, valentina: 170, bia: 195, duda: 199, lia: 208, marina: 184, dandara: 166, morgana: 174, dona_rosa: 166, zilda: 171, pipo: 190, juca: 185, nina: 214 }
+const ALTURA = { augusto: 117, elias: 96, cecilia: 165, rafael: 115, bruno: 109, dante: 91, otavio: 98, ciro: 105, murilo: 124, heitor: 101, gael: 131, caio: 131, teo: 127, seu_nilo: 90, anselmo: 102, zeca: 120, trovao: 91, rochedo: 103, brutus: 91, tonhao: 90, lauro: 131, abismo: 89, mk7: 110, orion: 115, helena: 172, valentina: 170, bia: 195, duda: 199, lia: 208, marina: 184, dandara: 166, morgana: 174, dona_rosa: 166, zilda: 171, pipo: 190, juca: 185, nina: 214 }
 const v = (id, nome, desc, genero, idade, mix, tom = 1, ritmo = 1, efeito = '') => ({ id, nome, desc, genero, idade, mix, tom, ritmo, efeito, altura: ALTURA[id] })
 export const DUBLADORES = [
   v('augusto', 'Augusto', 'Narrador de cinema, grave e claro', 'm', 'adulto', { 8: 1 }, .98, .97),
-  { ...v('elias', 'Elias', 'Narrador da Bíblia, grave e lento', 'm', 'adulto', { 8: .6, 9: .4 }, .96, .9), estica: 1.24 },
+  { ...v('elias', 'Elias', 'Narrador da Bíblia, grave e lento', 'm', 'adulto', { 8: .6, 9: .4 }, .94, .9, 'profundo'), estica: 1.24 },
   v('cecilia', 'Cecília', 'Narradora serena', 'f', 'adulto', { 4: 1 }, 1, .97),
   v('rafael', 'Rafael', 'Herói confiante', 'm', 'adulto', { 5: .7, 7: .3 }, 1, 1.02),
   v('bruno', 'Bruno', 'Galã, voz aveludada', 'm', 'adulto', { 5: .55, 9: .45 }, 1, .99),
