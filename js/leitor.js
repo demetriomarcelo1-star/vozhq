@@ -457,6 +457,13 @@ export function estudio(nome) {
 
 // ───────── sumário ─────────
 export const fecharCasa = CB.fecharCasa
+/** Lê um texto do mapa com a voz escolhida para a Bíblia, mesmo sem o livro aberto. Devolve false se alguém mandou calar. */
+export async function narrarMapa(o, texto, { versiculo, depois, aoPalavra, aoComecar } = {}) {
+  if (tocando) parar(); A.ligar(); await prepararTexto()
+  const fala = t => ({ quem: 'Narrador', texto: t, emocao: 'Natural', forca: .5, genero: versiculo ? 'narrativa' : 'intro' }), p = { ...garantirPapel({ elenco: {}, ...o, biblia: true }, fala('')) }; if (p.voz.startsWith('sys:')) p.voz = NARRADOR_BIBLIA
+  const modo = { ...op, leitura: 'biblia', capricho: true, atuacao: 0, ritmo: op.ritmo * .96 }, prep = A.preparar(fala(texto), p, modo)
+  const r = A.dublar(prep, fala(texto), { aoPalavra, aoComecar: () => { aoComecar?.(); if (depois) setTimeout(() => A.preparar(fala(depois), p, modo).gravar(0, 3).catch(() => {}), 50) } }); return r
+}
 let abrirMapa; export const ligarMapa = f => abrirMapa = f
 /** Página onde começa o capítulo: “Gênesis”, “11”. */
 export function lugarNoSumario(livro, cap) { const l = doc?.sumario?.find(x => x.nome === livro); return l ? (l.caps.find(c => String(c.n) === cap) || l).p : 0 }
