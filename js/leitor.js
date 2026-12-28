@@ -1,4 +1,5 @@
 // VozHQ · Leitor: página, câmera, roteiro, legenda karaokê e dublagem contínua.
+import { acesa } from './acesa.js'
 import { $, el, icone, recado, janela, fechar, op, guardarOp, corDe, baixar, pct } from './util.js'
 import * as banco from './banco.js'
 import * as T from './texto.js'
@@ -215,7 +216,7 @@ export async function irPagina(p, fala = 0, continuar = false) {
     const r = await roteiroDe(obra, doc, p, { aviso: s => eu === vez && !$('espera').hidden && esperar(s), lona: doc.tipo === 'texto' ? null : copiar(arte) })
     if (eu !== vez) return
     esperar(); falas = daObra(r.falas, obra); quadros = r.quadros || []; desenharRoteiro()
-    if (doc.biblia) { situar(ondeNaBiblia()); CB.pintarMarcas(p) }
+    if (doc.biblia) { situar(ondeNaBiblia()); CB.pintarMarcas(p); try { navigator.mediaSession.metadata = new MediaMetadata({ title: String(ondeNaBiblia()), artist: obra.titulo }) } catch {} }
     else situar(falas.length ? `${falas.length} ${falas.length === 1 ? 'fala' : 'falas'} · ${(n => n + (n === 1 ? ' voz' : ' vozes'))(new Set(falas.map(f => f.quem)).size)}${r.feito === 'ia' ? ' · dirigido por IA' : ''}` : 'Página sem falas')
     if (falas.length) mostrar(Math.min(fala < 0 ? falas.length - 1 : fala, falas.length - 1), !continuar)
     if (continuar) rodar(); else if (falas.length) adiantar(i, 1)
@@ -306,7 +307,7 @@ const prepara = f => A.preparar(vestir(f), garantirPapel(obra, f), modoDaObra())
 const sistema = f => { const p = garantirPapel(obra, f); return p.voz.startsWith('sys:') ? p.voz.slice(4) : '' }
 function gravarAntes(f, pr = 2) { if (sistema(f)) return; const p = prepara(f); if (p.partes.length) p.gravar(0, pr).catch(() => {}) }
 function adiantar(j, q = 3) { falas.slice(j, j + q).forEach((f, k) => gravarAntes(f, 2 + k)); if (j + q > falas.length && prox?.p === n + 1) for (const f of prox.falas.slice(0, j + q - falas.length)) gravarAntes(f, 5) }
-function marcarTocar(t) { tocando = t; $('tocar').querySelector('use').setAttribute('href', t ? '#i-pausa' : '#i-play'); $('tocar').setAttribute('aria-label', t ? 'Pausar' : 'Dublar'); if (!t) { $('tocar').classList.remove('pensa'); leitor.classList.remove('limpo'); leitor.style.setProperty('--nivel', 0) } else ocultarDepois() }
+function marcarTocar(t) { tocando = t; acesa('leitura', t); if (navigator.mediaSession) navigator.mediaSession.playbackState = t ? 'playing' : 'paused'; $('tocar').querySelector('use').setAttribute('href', t ? '#i-pausa' : '#i-play'); $('tocar').setAttribute('aria-label', t ? 'Pausar' : 'Dublar'); if (!t) { $('tocar').classList.remove('pensa'); leitor.classList.remove('limpo'); leitor.style.setProperty('--nivel', 0) } else ocultarDepois() }
 // No WebView do Android não existe speechSynthesis: sempre por window, senão pausar, parar e sair quebram.
 export function parar() { vez++; if (falas.length) esperar(); A.parar(); window.speechSynthesis?.cancel(); marcarTocar(false); A.tocarTrilha(null) }
 const dormir = ms => new Promise(r => setTimeout(r, ms))
@@ -314,7 +315,7 @@ let falhas = 0, reserva = false, noFim = async () => false
 /** O Bitoca continua a fila de leitura quando a história acaba. */
 export const aoTerminar = f => { noFim = f }
 export async function rodar() {
-  if (!doc) return; const eu = ++vez; A.ligar(); marcarTocar(true); trava()
+  if (!doc) return; const eu = ++vez; A.ligar(); marcarTocar(true)
   if (!falas.length) { const r = roteiroDe(obra, doc, n, { lona: doc.tipo === 'texto' ? null : copiar(arte) }); falas = daObra((await r.catch(() => ({ falas: [] }))).falas, obra); if (eu !== vez) return; desenharRoteiro() }
   if (doc.biblia && !i) { // livro novo: a abertura com cena e resumo vem antes, e o texto curto da página não é repetido
     esperar(); const r = await CB.aberturaNaLeitura(n); if (eu !== vez) return; if (r === false) return parar(); if (r) { const k = falas.findIndex((f, j) => j && f.genero !== 'intro'); if (k > 0) i = k; else if (falas.every((f, j) => !j || f.genero === 'intro')) i = falas.length }
@@ -349,7 +350,6 @@ function dizerSistema(f, pr, nome) {
   return new Promise((ok, no) => { const u = new SpeechSynthesisUtterance(T.paraFala(f.texto, leituraDe(obra))), v = speechSynthesis.getVoices().find(v => v.name === nome); if (!v) return no(Error('Voz do sistema indisponível')); u.voice = v; u.lang = v.lang; u.rate = pr.receita.ritmo; u.pitch = Math.min(1.5, pr.receita.tom); u.volume = Math.min(1, pr.receita.volume * .85 * (op.volume ?? 1)); const tot = f.texto.split(/\s+/).length; let k = 0; u.onboundary = e => { if (e.name === 'word') palavra(f, Math.min(tot - 1, k++)) }; u.onend = ok; u.onerror = e => /interrupted|canceled/.test(e.error) ? ok() : no(Error(e.error)); speechSynthesis.speak(u) })
 }
 export const vozesSistema = () => (window.speechSynthesis?.getVoices?.() || []).filter(v => /^pt[-_]BR/i.test(v.lang))
-let wl; async function trava() { try { wl = await navigator.wakeLock?.request('screen') } catch {} }
 let td; function ocultarDepois() { clearTimeout(td); td = setTimeout(() => { if (tocando && $('roteiro').hidden && !$('janela').open) { leitor.classList.add('limpo'); if (!livre && falas[i]?.quadro) seguir(falas[i]) } }, 3200) }
 function acordar() { if (leitor.classList.contains('limpo')) { leitor.classList.remove('limpo'); if (!livre && falas[i]?.quadro) seguir(falas[i]) } if (tocando) ocultarDepois() }
 export const alternar = () => tocando ? parar() : rodar()
@@ -544,5 +544,5 @@ addEventListener('keydown', e => {
 })
 A.aoMudar(s => { $('tocar').style.setProperty('--p', s.vozPronta ? '0%' : Math.round(s.progresso * 100) + '%'); if (obra && s.vozPronta && /^Preparando o est/.test($('situacao').textContent)) situar(doc?.biblia ? ondeNaBiblia() : falas.length + ' falas'); if (obra && !s.vozPronta && s.progresso < 1) situar('Preparando o estúdio de voz ' + Math.round(s.progresso * 100) + '%') })
 document.addEventListener('visibilitychange', () => { if (document.hidden && obra) salvarObra(obra).catch(() => {}) })
-navigator.mediaSession?.setActionHandler?.('nexttrack', () => obra && pular(1)); navigator.mediaSession?.setActionHandler?.('previoustrack', () => obra && pular(-1))
+navigator.mediaSession?.setActionHandler?.('play', () => obra && !tocando && rodar()); navigator.mediaSession?.setActionHandler?.('pause', () => obra && tocando && parar()); navigator.mediaSession?.setActionHandler?.('nexttrack', () => obra && pular(1)); navigator.mediaSession?.setActionHandler?.('previoustrack', () => obra && pular(-1))
 export const depurar = () => ({ elenco: obra?.elenco, falas, quadros, n, i, tocando, cam, estado: A.estado })
