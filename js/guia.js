@@ -1,7 +1,8 @@
 // VozHQ · Fonte única da versão, das novidades e da ajuda.
 // O guia e o Bitoca leem daqui: ao lançar uma versão, mude VERSAO, some um item em NOVIDADES e marque os tópicos novos com "desde".
-export const VERSAO = '4.8.2'
+export const VERSAO = '4.8.3'
 export const NOVIDADES = [
+  { v: '4.8.3', t: 'Cenas sempre em movimento', data: '28/12/2026', itens: ['As cenas e o mapa se animam em computador, telefone e tablet, mesmo com os efeitos do Windows desligados', 'Água, nuvens, fogo e pessoas não param enquanto a cena espera a voz', 'Em Voz e letra dá para deixar as cenas paradas'] },
   { v: '4.8.2', t: 'Mapa sem piscar e tela sempre acesa', data: '28/12/2026', itens: ['A tela não apaga enquanto houver narração, em todo o app', 'Na Bíblia, em Voz e letra, escolha: tela sempre acesa, preta com a voz ou pode apagar', 'As cenas passam de uma para outra sem piscar, e os relâmpagos ficaram suaves', 'A imagem espera a voz começar e acompanha o que está sendo dito'] },
   { v: '4.8.1', t: 'Compartilhar a Bíblia por QR code', data: '26/12/2026', itens: ['Na tela da Bíblia, toque em Compartilhar: o QR code abre a Bíblia no outro aparelho', 'O mapa abre de um jeito novo, para tablets e celulares que recusavam o anterior', 'Se o mapa falhar, o app diz o motivo e deixa tentar de novo'] },
   { v: '4.8.0', t: 'Cada livro da Bíblia tem uma abertura', data: '26/12/2026', itens: ['Toque em um livro: uma cena animada, do que ele trata e em que época', 'A voz da Bíblia lê o resumo, com o texto marcado', 'Na leitura contínua, a abertura aparece sozinha quando começa um livro novo'] },

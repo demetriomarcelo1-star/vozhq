@@ -2,7 +2,7 @@
 import * as banco from './banco.js'
 import { el, recado } from './util.js'
 import { SITE } from './atualizar.js'
-const VER = 1, VMAPA = 4, GMAPA = 'mapaEtiope' + VMAPA, ID = 'casa-biblia-etiope', PASTA = 'biblia/'
+const VER = 1, VMAPA = 5, GMAPA = 'mapaEtiope' + VMAPA, ID = 'casa-biblia-etiope', PASTA = 'biblia/'
 export const ehEtiope = o => o?.nativa === 'biblia'
 /** Busca do próprio app; no Android, onde o livro não vem dentro do APK, busca do site. */
 async function buscar(nome, avisar, serve) {
@@ -53,7 +53,7 @@ export async function mapa(ler, voz) {
     aviso.replaceChildren('Abrindo o mapa'); quebra = ''; let html = ''
     try {
       const g = await banco.ler('geral', GMAPA).catch(() => null); if (g) html = await g.text().catch(() => '')
-      if (!inteiro(html)) { const b = await buscar('mapa.html', v => aviso.textContent = 'Baixando o mapa, só desta vez: ' + v, async b => inteiro(await b.text())); html = await b.text(); await banco.salvar('geral', GMAPA, b).catch(() => {}); for (const k of ['mapaEtiope', 'mapaEtiope2', 'mapaEtiope3']) banco.apagar('geral', k).catch(() => {}) }
+      if (!inteiro(html)) { const b = await buscar('mapa.html', v => aviso.textContent = 'Baixando o mapa, só desta vez: ' + v, async b => inteiro(await b.text())); html = await b.text(); await banco.salvar('geral', GMAPA, b).catch(() => {}); for (const k of ['mapaEtiope', 'mapaEtiope2', 'mapaEtiope3', 'mapaEtiope4']) banco.apagar('geral', k).catch(() => {}) }
       if (!t.open) return; aviso.textContent = 'Abrindo o mapa'; for (const modo of [0, 1]) { if (await montar(html, modo)) { aviso.remove(); t.classList.add('aberto'); return } if (!t.open) return }
       throw Error(quebra || 'O aparelho não respondeu.')
     } catch (e) { q?.remove(); q = null; await banco.apagar('geral', GMAPA).catch(() => {}); if (t.open) aviso.replaceChildren('Não consegui abrir o mapa. ' + e.message + ' ', el('button', { class: 'linha', onclick: abrir }, 'Tentar de novo')) }
