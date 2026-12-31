@@ -19,8 +19,8 @@ import { VERSAO, NOVIDADES, GUIA, normal } from './guia.js'
 import { abrir as abrirArquivo, ACEITOS, IMG as EH_IMG, ext, info, natural, nomeBr } from './arquivos.js'
 import * as CD from './cadeado.js'
 import * as AT from './atualizar.js'
+import { procurar } from './busca.js'
 import * as C from './cronologia.js'
-import * as ET from './etiope.js'
 
 const nativoPc = !!window.VOZHQ_PC || /VozHQ-PC/.test(navigator.userAgent) || location.port === '47321'
 let so = null, obras = [], ver = 'tudo', pasta = '', ordem = localStorage.getItem('vozhq.ordem') || 'historia'
@@ -28,7 +28,7 @@ $('versao').textContent = 'versão ' + VERSAO; $('versaoRodape').textContent = '
 
 // ───────── estante ─────────
 const capas = new Map()
-async function capaDe(o) { if (capas.has(o.id)) return capas.get(o.id); const b = o.demo ? await (await fetch('./demo/capa.jpg')).blob() : await banco.ler('capas', o.id) || (ET.ehEtiope(o) ? await ET.capa().catch(() => null) : null); if (!b) return ''; const u = URL.createObjectURL(b); capas.set(o.id, u); return u }
+async function capaDe(o) { if (capas.has(o.id)) return capas.get(o.id); const b = o.demo ? await (await fetch('./demo/capa.jpg')).blob() : await banco.ler('capas', o.id); if (!b) return ''; const u = URL.createObjectURL(b); capas.set(o.id, u); return u }
 const vigia = new IntersectionObserver(es => es.forEach(async e => { if (!e.isIntersecting) return; vigia.unobserve(e.target); const o = obras.find(o => o.id === e.target.dataset.id); if (!o) return; let u = await capaDe(o); if (!u) { filaCapa(o); return } porCapa(e.target, u) }), { rootMargin: '300px' })
 const porCapa = (n, u) => { const im = new Image(); im.alt = ''; im.onload = () => n.querySelector('.semcapa')?.remove(); im.onerror = () => { const id = n.dataset.id; im.remove(); if (capas.get(id) === u) { capas.delete(id); URL.revokeObjectURL(u); if (!n.dataset.de2) { n.dataset.de2 = 1; setTimeout(() => vigia.observe(n), 3000) } } }; im.src = u; n.prepend(im) }
 let fila = Promise.resolve(); const nafila = new Set()
@@ -64,7 +64,6 @@ async function capaDaObra(o, d) {
     if (c.width > 300 || d.tipo === 'imagem') await banco.salvar('capas', o.id, await new Promise(r => c.toBlob(r, 'image/jpeg', .82)))
 }
 async function arquivoDe(o, diz) {
-  if (ET.ehEtiope(o)) return ET.arquivo(diz)
   if (o.demo) return new File([await (await fetch('./demo/a-farolinha.cbz')).blob()], 'demo.cbz')
   if (o.caminho) { const r = await fetch('/api/arquivo?c=' + encodeURIComponent(o.caminho)); if (!r.ok) throw Error('O arquivo saiu da pasta: ' + o.caminho); return new File([await r.blob()], o.caminho.split(/[\\/]/).pop()) }
   let f = await banco.ler('arquivos', o.id); if (f) return new File([f], o.arquivo || o.titulo)
@@ -76,7 +75,7 @@ async function arquivoDe(o, diz) {
 }
 /** A revista está só na nuvem e a autorização do Google (1 hora) venceu: pede a conta e, na volta, abre sozinha. */
 async function pedeConta(o, pag, fala) {
-  if (o.demo || o.caminho || o.casa || o.nativa || N.pronta() || !navigator.onLine || !N.podeEntrar || !N.cliente() || await banco.ler('arquivos', o.id)) return false
+  if (o.demo || o.caminho || o.casa || N.pronta() || !navigator.onLine || !N.podeEntrar || !N.cliente() || await banco.ler('arquivos', o.id)) return false
   if (!N.ligada() && !o.so && !(await banco.ler('geral', 'naNuvem') || {})[o.id]) return false
   const ir = tudo => { localStorage.setItem('vozhq.abrir', JSON.stringify([o.id, pag, fala, Date.now()])); if (tudo) localStorage.setItem('vozhq.guardar', '1'); entrarGoogle() }, n = soNuvem().length
   janela('Falta baixar esta revista', el('p', {}, el('b', {}, o.titulo), ' está na sua nuvem, mas ainda não neste aparelho. Por segurança, o Google pede a sua conta de novo depois de uma hora.'),
@@ -89,12 +88,13 @@ function abrirPedida() { let p; try { p = JSON.parse(localStorage.getItem('vozhq
 const andamento = o => o.lido ? 1 : o.visto && o.total ? Math.max(.02, ((o.pagina || 1) - 1) / o.total) : 0
 const formato = o => o.demo ? 'Demonstração' : ({ zip: 'CBZ', rar: 'CBR', htm: 'HTML' })[ext(o.arquivo || '')] || ext(o.arquivo || '').toUpperCase()
 const dia = t => new Date(t).toLocaleDateString('pt-BR')
-const legendaDe = o => (o.so && !o.visto ? ['Na nuvem', o.total && o.total + ' pág.', formato(o)] : o.lido ? ['Lida', dia(o.visto), formato(o)] : o.visto ? [`Pág. ${o.pagina || 1} de ${o.total}`, dia(o.visto)] : [C.publicada(o)?.d.slice(0, 4), o.total && o.total + ' pág.', formato(o)]).filter(Boolean).join(' · ')
+const legendaDe = o => (o.so && !o.visto ? ['Na nuvem', o.total && o.total + ' pág.', formato(o)] : o.lido ? ['Lida', dia(o.visto), formato(o)] : o.visto ? [`Pág. ${o.pagina || 1} de ${o.total}`, dia(o.visto)] : [C.historiaDe(o), anoDe(o), o.total && o.total + ' pág.', formato(o)]).filter(Boolean).join(' · ')
+const anoDe = o => { const p = C.publicada(o); return p && (p.de === 'decada' ? 'Anos ' + (p.d < '2000' ? p.d.slice(2) : p.d) : p.d.slice(0, 4)) }
 const semAcento = s => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 
 function cartao(o) {
   const a = andamento(o), img = el('span', { class: 'img', 'data-id': o.id }, el('span', { class: 'semcapa', style: '--c:' + corDe(o.serie || o.titulo) }, el('span', {}, o.titulo), el('small', {}, formato(o)))); vigia.observe(img)
-  return el('article', { class: 'hq' }, el('button', { class: 'abrir', onclick: () => abrirObra(o), 'aria-label': 'Abrir ' + o.titulo }, img, el('span', { class: 'fio' }, el('i', { style: `width:${a * 100}%` })), el('b', {}, o.titulo), el('small', {}, legendaDe(o)), fases.get(o.id) ? el('small', { class: 'fase', style: '--c:' + corDe(fases.get(o.id)[0]) }, fases.get(o.id)[1]) : null, o.serie && !semAcento(o.titulo).includes(semAcento(o.serie)) ? el('small', {}, o.serie) : null), el('button', { class: 'mais', 'aria-label': 'Opções de ' + o.titulo, onclick: () => opcoes(o) }, icone('pontos')))
+  return el('article', { class: 'hq' }, el('button', { class: 'abrir', onclick: () => abrirObra(o), 'aria-label': 'Abrir ' + o.titulo }, img, el('span', { class: 'fio' }, el('i', { style: `width:${a * 100}%` })), el('b', {}, o.titulo), el('small', {}, legendaDe(o)), fases.get(o.id) ? el('small', { class: 'fase', style: '--c:' + corDe(fases.get(o.id)[0]) }, fases.get(o.id)[1]) : null, o.serie && !/^\d+ a \d+$/.test(o.serie) && !semAcento(o.titulo).includes(semAcento(o.serie)) ? el('small', {}, o.serie) : null), el('button', { class: 'mais', 'aria-label': 'Opções de ' + o.titulo, onclick: () => opcoes(o) }, icone('pontos')))
 }
 const fases = new Map()
 const falta = o => { const f = C.faltando(o, obras); return f.length ? (f.length > 1 ? 'faltam as partes ' : 'falta a parte ') + f.slice(0, 6).map(n => String(n).padStart(2, '0')).join(', ') : '' }
@@ -111,19 +111,28 @@ async function separar() {
     let d; try { d = await abrirArquivo(await arquivoDe(o)); o.classe = await classificar(d); if (obras.includes(o)) { await L.salvarObra(o); if (o.classe !== 'hq') { mudou = true; if (!L.atual()) desenhar() } } } catch (e) { console.warn('estante', o.titulo, e) } finally { d?.fechar?.() }
   } } finally { separando = false }
 }
+/** Estante de HQs em ordem de publicação: uma prateleira por década, com atalhos no alto. */
+function porDecada(l) {
+  if (estante !== 'hq' || ver !== 'tudo' || ordem !== 'historia' || l.length <= TODAS) return null
+  const m = new Map(); for (const o of l) { const p = !o.demo && C.publicada(o), k = p ? p.d.slice(0, 3) + '0' : ''; m.has(k) || m.set(k, []); m.get(k).push(o) } if (m.size < 2) return null
+  const nome = k => k ? 'Anos ' + (k < '2000' ? k.slice(2) : k) : 'Sem data', partes = [...m].map(([k, os]) => { const as = os.map(o => C.publicada(o)?.d.slice(0, 4)).filter(Boolean), faixa = !k ? 'Toque nos três pontos para dizer a data' : as[0] === as.at(-1) ? as[0] : as[0] + ' a ' + as.at(-1)
+    return [k, os.length, el('section', { class: 'decada', 'aria-label': nome(k), tabindex: -1 }, el('div', { class: 'placa' }, el('h2', {}, nome(k)), el('span', {}, `${faixa} · ${os.length} ${os.length === 1 ? 'HQ' : 'HQs'}`)), el('div', { class: 'grade' }, os.map(cartao)))] })
+  return el('div', {}, el('nav', { class: 'decadas', 'aria-label': 'Ir para a década' }, partes.map(([k, n, s]) => el('button', { onclick: () => { s.scrollIntoView({ block: 'start' }); s.focus({ preventScroll: true }) } }, nome(k), el('small', {}, n)))), partes.map(x => x[2]))
+}
 const mudarEstante = k => { estante = k; localStorage.setItem('vozhq.estante', k); desenhar() }
 export const verEstante = k => { estante = k; ver = 'tudo'; $('busca').value = ''; localStorage.setItem('vozhq.estante', k); desenhar() }
 export function desenhar() {
-  const q = semAcento($('busca').value.trim()), minhas = obras.filter(o => !o.demo), nomes = new Map(); for (const o of minhas) { const k = o.pasta || o.serie; if (k) nomes.set(k, (nomes.get(k) || 0) + 1) }
+  const q = semAcento($('busca').value.trim()), minhas = obras.filter(o => !o.demo), nomes = new Map(); C.acharSoltas(minhas); for (const o of minhas) { const k = o.pasta || o.serie; if (k) nomes.set(k, (nomes.get(k) || 0) + 1) }
   if (pasta && !nomes.has(pasta)) pasta = ''
   $('fPasta').replaceChildren(el('option', { value: '' }, 'Todas as pastas'), ...[...nomes].sort((a, b) => natural(a[0], b[0])).map(([k, v]) => el('option', { value: k, selected: k === pasta }, `${k} (${v})`))); $('fOrdem').value = ordem
   document.querySelectorAll('[data-ver]').forEach(b => b.setAttribute('aria-pressed', b.dataset.ver === ver)); destacar()
-  let l = obras.filter(o => (!pasta || (o.pasta || o.serie) === pasta) && (so && $('busca').value === so.nome ? so.ids.has(o.id) : !q || semAcento([o.titulo, o.serie, o.pasta, o.ano].join(' ')).includes(q))); if (ver === 'lendo') l = l.filter(o => o.visto)
+  const naPasta = obras.filter(o => !pasta || (o.pasta || o.serie) === pasta), achado = so && $('busca').value === so.nome ? { lista: naPasta.filter(o => so.ids.has(o.id)), nota: '' } : q ? procurar(naPasta, $('busca').value) : { lista: naPasta, nota: '' }
+  let l = [...achado.lista]; if (ver === 'lendo') l = l.filter(o => o.visto)
   const conta = { '': l.length }; for (const [k] of ESTANTES) conta[k] = 0; for (const o of l) conta[estanteDe(o)]++
-  $('estantes').replaceChildren(...[['', 'Todas'], ...ESTANTES].map(([k, n]) => el('button', { 'data-estante': k, 'aria-pressed': estante === k, onclick: () => mudarEstante(k) }, n, el('small', {}, conta[k]))), el('button', { class: 'daBiblia', onclick: () => biblia().catch(e => recado(e.message, 6000)) }, 'Bíblia', el('small', {}, 'abrir')))
-  if (estante) l = l.filter(o => estanteDe(o) === estante)
-  fases.clear(); for (const g of C.grupos(minhas)) if (g.fase) for (const o of g.obras) fases.set(o.id, [g.chave, g.fase])
-  l = ver === 'lendo' ? l.sort(ORDENS.recente) : ORDENS[ordem] ? l.sort(ORDENS[ordem]) : [...C.porPublicacao(l.filter(o => !o.demo)), ...l.filter(o => o.demo)]; $('conta').textContent = minhas.length ? l.length + (l.length === 1 ? ' título' : ' títulos') : ''
+  $('estantes').replaceChildren(...[['', 'Todas'], ...ESTANTES].map(([k, n]) => el('button', { 'data-estante': k, 'aria-pressed': estante === k, onclick: () => mudarEstante(k) }, n, el('small', {}, conta[k]))))
+  const fora = l.length; if (estante) l = l.filter(o => estanteDe(o) === estante)
+  fases.clear(); for (const g of C.grupos(minhas)) for (const o of g.obras) { const f = C.fase(o); if (f) fases.set(o.id, [f, f]) }
+  l = ver === 'lendo' ? l.sort(ORDENS.recente) : ORDENS[ordem] ? l.sort(ORDENS[ordem]) : [...(ordem === 'saga' ? C.porPublicacao : C.porData)(l.filter(o => !o.demo)), ...l.filter(o => o.demo)]; $('conta').textContent = minhas.length ? l.length + (l.length === 1 ? ' título' : ' títulos') : ''
   const vazio = (t, p, b) => el('div', { class: 'vazia' }, el('h2', {}, t), el('p', {}, p), b)
   const porTipo = !estante && ver === 'tudo' && !q && l.some(o => !o.demo), cheias = ESTANTES.filter(([k]) => l.some(o => estanteDe(o) === k)).length
   if (porTipo) return $('prateleiras').replaceChildren(...ESTANTES.map(([k, nome, um, varios, vazia]) => {
@@ -131,7 +140,7 @@ export function desenhar() {
     return el('section', { class: 'estante', 'data-tipo': k, 'aria-label': nome }, el('div', { class: 'placa' }, el('h2', {}, nome), el('span', {}, t.length ? t.length + ' ' + (t.length === 1 ? um : varios) : ''), corta ? el('button', { class: 'linha', onclick: () => { mudarEstante(k); scrollTo({ top: 0 }) } }, 'Ver todos os títulos') : null),
       t.length ? el('div', { class: 'grade' }, (corta ? t.slice(0, TODAS) : t).map(cartao)) : el('p', { class: 'fraco' }, vazia))
   }))
-  $('prateleiras').replaceChildren(l.length ? el('div', { class: 'grade' }, l.map(cartao)) : estante && !q && ver === 'tudo' && minhas.length ? vazio('Estante vazia', ESTANTES.find(e => e[0] === estante)[4] + ' Para trazer um título de outra estante, toque nos três pontos dele.') : q ? vazio('Nada com esse nome', 'Tente parte do título ou o nome da pasta.') : vazio('Nenhuma leitura ainda', 'As histórias que você abrir aparecem aqui.'),
+  $('prateleiras').replaceChildren(q && l.length && achado.nota ? el('p', { class: 'fraco notaBusca', role: 'status' }, achado.nota) : '', l.length ? porDecada(l) || el('div', { class: 'grade' }, l.map(cartao)) : estante && !q && ver === 'tudo' && minhas.length ? vazio('Estante vazia', ESTANTES.find(e => e[0] === estante)[4] + ' Para trazer um título de outra estante, toque nos três pontos dele.') : q && fora ? vazio('Nada nesta estante', fora === 1 ? 'Um título de outra estante combina com a pesquisa.' : `${fora} títulos de outras estantes combinam com a pesquisa.`, el('button', { class: 'cheio', onclick: () => mudarEstante('') }, 'Mostrar em todas as estantes')) : q ? vazio('Nada com esse nome', pasta ? 'A pesquisa olhou só a pasta escolhida.' : 'Tente parte do título, o número com # ou o ano.', pasta ? el('button', { class: 'cheio', onclick: () => { pasta = ''; desenhar() } }, 'Pesquisar em todas as pastas') : null) : vazio('Nenhuma leitura ainda', 'As histórias que você abrir aparecem aqui.'),
     !minhas.length && ver === 'tudo' && !q ? vazio('Sua coleção entra aqui', 'Traga uma HQ, um livro ou a pasta inteira. Os arquivos ficam só neste aparelho.', el('button', { class: 'linha', onclick: adicionar }, 'Escolher arquivos')) : '')
 }
 $('fPasta').onchange = e => { pasta = e.target.value; desenhar() }; $('fOrdem').onchange = e => { ordem = e.target.value; localStorage.setItem('vozhq.ordem', ordem); desenhar() }
@@ -146,7 +155,7 @@ async function abrirObra(o, tocar, pag, fala) {
   if (await pedeConta(o, pag, fala)) return L.semAbrir('Falta entrar na sua conta para baixar da nuvem')
   if (pag) { o.pagina = pag; o.fala = fala || 0 }
   A.ligar(); if (L.atual()?.id === o.id) return L.irPagina(o.pagina, o.fala, !!tocar); if (L.atual()) await L.sairLeitor(); else history.pushState({ lendo: 1 }, '')
-  await L.abrir(o, diz => arquivoDe(o, diz), () => { document.title = 'VozHQ Dublagem'; desenhar(); nuvemLogo() }); if (L.atual()) { document.title = o.titulo + ' · VozHQ'; if (tocar) L.rodar(); else if (!pag && o.biblia) L.abrirSumario() }
+  await L.abrir(o, diz => arquivoDe(o, diz), () => { document.title = 'VozHQ Dublagem'; desenhar(); nuvemLogo() }); if (L.atual()) { document.title = o.titulo + ' · VozHQ'; if (tocar) L.rodar() }
 }
 addEventListener('popstate', () => { if ($('janela').open) fechar(); if (L.atual()) L.sairLeitor() })
 const topo = () => { $('aoTopo').hidden = scrollY < 250 }; addEventListener('scroll', topo, { passive: true })
@@ -154,7 +163,7 @@ $('aoTopo').onclick = () => scrollTo({ top: 0, behavior: matchMedia('(prefers-re
 $('marca').onclick = e => { e.preventDefault(); scrollTo({ top: 0, behavior: 'smooth' }) }
 function opcoes(o) {
   const t = el('input', { type: 'text', value: o.titulo, id: 'opT' }), s = el('input', { type: 'text', value: o.serie || '', id: 'opS', list: 'series' }), an = el('input', { type: 'text', value: C.porExtenso(C.publicada(o)?.d), id: 'opA', placeholder: 'Ex.: 2001 ou julho de 2001' }), todas = el('input', { type: 'checkbox', checked: false }), fs = el('input', { type: 'text', value: C.fase(o), id: 'opF', placeholder: 'Ex.: Heróis Retornam' }), mg = el('input', { type: 'checkbox', checked: !!o.manga }), es = el('select', { id: 'opE' }, ESTANTES.map(([k, n]) => el('option', { value: k, selected: k === estanteDe(o) }, n)))
-  janela(o.titulo, el('div', { class: 'pe', style: 'margin:6px 0' }, el('button', { class: 'cheio', onclick: () => { fechar(); abrirObra(o, true) } }, o.visto ? 'Continuar' : 'Dublar'), ET.ehEtiope(o) ? el('button', { class: 'linha', onclick: () => { fechar(); mapaEtiope() } }, 'Mapa animado') : null, el('button', { class: 'linha', onclick: () => { o.pagina = 1; o.fala = 0; o.lido = false; fechar(); abrirObra(o, true) } }, 'Reler do início')),
+  janela(o.titulo, el('div', { class: 'pe', style: 'margin:6px 0' }, el('button', { class: 'cheio', onclick: () => { fechar(); abrirObra(o, true) } }, o.visto ? 'Continuar' : 'Dublar'), el('button', { class: 'linha', onclick: () => { o.pagina = 1; o.fala = 0; o.lido = false; fechar(); abrirObra(o, true) } }, 'Reler do início')),
     el('label', { htmlFor: 'opT' }, 'Título'), t, el('label', { htmlFor: 'opS' }, 'Série'), s, el('datalist', { id: 'series' }, [...new Set(obras.map(x => x.serie))].filter(Boolean).map(v => el('option', { value: v }))), el('label', { htmlFor: 'opA' }, 'Publicação original'), an, el('label', { htmlFor: 'opF' }, 'Fase'), fs, el('p', { class: 'fraco' }, { saga: 'Encontrada pelo nome da história.', nome: 'Ano encontrado no nome ou na pasta.', lida: 'Lida nas páginas da própria revista.', arquivo: 'Informada pelo arquivo.', pessoa: 'Informada por você.' }[C.publicada(o)?.de] || 'Ainda sem data: fica no fim da estante até ser encontrada.'), falta(o) ? el('p', {}, 'Nesta história, ' + falta(o) + '.') : null, (C.grupoDe(o, obras)?.obras.length > 1) ? el('label', { class: 'chave' }, 'Calcular as outras partes, uma por mês', todas) : null, el('label', { class: 'chave' }, 'Mangá, da direita para a esquerda', mg), el('label', { htmlFor: 'opE' }, 'Estante'), es,
     el('div', { class: 'pe' }, el('button', { class: 'cheio', onclick: async () => { const mudou = !!o.manga !== mg.checked; const dt = C.lerData(an.value); if (an.value.trim() && !dt) return recado('Escreva o ano ou o mês e o ano, como “julho de 2001”', 5000)
         const irmas = todas.checked && dt ? C.grupoDe(o, obras).obras.filter(x => x !== o) : [], antes = C.publicada(o)?.d || ''; if (dt !== antes) o.pub = dt ? { d: dt, de: 'pessoa' } : null
@@ -162,10 +171,10 @@ function opcoes(o) {
         if (fs.value.trim() !== C.fase(o)) { const g = C.grupoDe(o, obras)?.obras || [o]; for (const x of g) { x.fase = fs.value.trim(); x.mexida = Date.now(); if (x !== o) await L.salvarObra(x) } } if (s.value.trim() !== (o.serie || '')) o.serieFixa = true
         Object.assign(o, { titulo: t.value.trim() || o.titulo, serie: s.value.trim(), manga: mg.checked, mexida: Date.now() }); if (es.value !== estanteDe(o)) o.estante = es.value; if (mudou) await banco.apagarFaixa('roteiros', o.id + ':'); await L.salvarObra(o); fechar(); desenhar() } }, 'Salvar'),
       el('button', { class: 'linha', onclick: async () => { o.lido = !o.lido; o.visto ||= Date.now(); await L.salvarObra(o); fechar(); desenhar() } }, o.lido ? 'Marcar como não lida' : 'Marcar como lida'),
-      o.demo ? null : el('button', { class: 'linha', onclick: () => ET.ehEtiope(o) ? partilharBiblia() : P.enviarCopia(o, arquivoDe, () => opcoes(o)) }, ET.ehEtiope(o) ? 'Compartilhar por QR code' : 'Enviar uma cópia'),
+      o.demo ? null : el('button', { class: 'linha', onclick: () => P.enviarCopia(o, arquivoDe, () => opcoes(o)) }, 'Enviar uma cópia'),
       o.demo ? null : el('button', { class: 'linha', onclick: () => janela('Tirar da estante?', el('p', {}, `“${o.titulo}” sai deste aparelho, com o roteiro e o elenco dela.${o.caminho ? ' O arquivo na pasta do PC não é apagado.' : ''}`), el('div', { class: 'pe' }, el('button', { class: 'cheio', onclick: () => CD.pedir(`Digite a senha para tirar “${o.titulo}” da estante.`, async () => { await remover(o); fechar(); desenhar(); recado('Tirada da estante') }) }, 'Tirar da estante'), el('button', { class: 'linha', onclick: () => opcoes(o) }, 'Voltar'))) }, 'Tirar da estante')))
 }
-async function remover(o) { if (ET.ehEtiope(o)) await ET.naoRepor(); obras = obras.filter(x => x !== o); if (o.caminho) { const f = new Set(await banco.ler('geral', 'fora') || []); f.add(o.caminho); await banco.salvar('geral', 'fora', [...f]) } for (const l of ['obras', 'arquivos', 'capas']) await banco.apagar(l, o.id); await banco.apagarFaixa('roteiros', o.id + ':'); if (N.ligada()) { await banco.salvar('geral', 'foraNuvem', { ...await banco.ler('geral', 'foraNuvem'), [o.id]: Date.now() }); nuvemLogo() } }
+async function remover(o) { obras = obras.filter(x => x !== o); if (o.caminho) { const f = new Set(await banco.ler('geral', 'fora') || []); f.add(o.caminho); await banco.salvar('geral', 'fora', [...f]) } for (const l of ['obras', 'arquivos', 'capas']) await banco.apagar(l, o.id); await banco.apagarFaixa('roteiros', o.id + ':'); if (N.ligada()) { await banco.salvar('geral', 'foraNuvem', { ...await banco.ler('geral', 'foraNuvem'), [o.id]: Date.now() }); nuvemLogo() } }
 
 // ───────── importar ─────────
 async function impressao(f) { // identifica o mesmo arquivo em qualquer aparelho
@@ -421,13 +430,7 @@ async function guiaDosFonemas() { const r = await fetch('./demo/guia-dos-fonemas
 async function fonemas() { try { const o = obras.find(o => o.casa) || await guiaDosFonemas(); fechar(); abrirObra(o) } catch (e) { recado('Não consegui abrir o guia: ' + e.message, 6000) } }
 /** Na primeira vez, o guia entra sozinho na estante de documentos. */
 async function porGuia() { if (importando || L.atual()) return setTimeout(() => porGuia().catch(() => {}), 15000); if (await banco.ler('geral', 'guiaFonemas') || obras.some(o => o.casa)) return; await guiaDosFonemas() }
-/** A Bíblia que vem no app; se foi tirada da estante, volta. */
-async function biblia() { const o = await ET.porNaEstante(obras, true); fechar(); if (L.atual()?.id !== o.id) await abrirObra(o); else L.abrirSumario(); return o }
-const mapaEtiope = () => ET.mapa(async (livro, cap) => { if (!L.lugarNoSumario(livro, cap)) await biblia(); const p = L.lugarNoSumario(livro, cap); if (!p) return false; L.fecharCasa(); await L.irPagina(p, 0) }, { parar: () => L.parar(), calar: () => A.parar(), narrar: (t, x) => L.narrarMapa(obras.find(ET.ehEtiope), t, x), ligar: () => A.ligar() })
-L.ligarMapa(mapaEtiope)
-const partilharBiblia = () => P.compartilharBiblia(janela, async () => { const o = await ET.porNaEstante(obras, true); P.enviarCopia(o, arquivoDe, partilharBiblia) }).catch(e => recado('Não consegui abrir: ' + e.message, 6000))
-L.ligarPartilha(partilharBiblia)
-const ACOES = { biblia: () => biblia(), mapaetiope: () => { fechar(); mapaEtiope() }, repetidas: () => varrerRepetidas(), atualizar: () => novidades(), nuvem: () => nuvem(), meudrive: () => meuDrive(), personagens: () => personagens(), receber: () => DI.digitar(importar), adicionar, ajustes: () => ajustes(), dicionario: w => dicionario(typeof w === 'string' ? w : ''), fonemas: () => fonemas(), apk: () => baixarApk(), novidades: () => novidades(), ajuda: () => ajuda(), cerebro: () => { ajustes(); $('cerebro').scrollIntoView(); }, historico: () => { fechar(); if (L.atual()) L.sairLeitor(); ver = 'lendo'; desenhar() }, bitoca: () => { fechar(); B.abrirPainel() } }
+const ACOES = { repetidas: () => varrerRepetidas(), atualizar: () => novidades(), nuvem: () => nuvem(), meudrive: () => meuDrive(), personagens: () => personagens(), receber: () => DI.digitar(importar), adicionar, ajustes: () => ajustes(), dicionario: w => dicionario(typeof w === 'string' ? w : ''), fonemas: () => fonemas(), apk: () => baixarApk(), novidades: () => novidades(), ajuda: () => ajuda(), cerebro: () => { ajustes(); $('cerebro').scrollIntoView(); }, historico: () => { fechar(); if (L.atual()) L.sairLeitor(); ver = 'lendo'; desenhar() }, bitoca: () => { fechar(); B.abrirPainel() } }
 function ajuda(abrir) {
   const lista = el('div'), b = el('input', { type: 'search', id: 'guiaBusca', placeholder: 'Buscar no guia', 'aria-label': 'Buscar no guia', oninput: () => des() })
   const item = (g, aberto) => el('details', { open: aberto }, el('summary', {}, g.t, g.desde === VERSAO ? el('span', { class: 'novo' }, 'Novo') : null), g.p ? el('p', {}, g.p) : null, g.passos ? el(g.id === 'bitoca' ? 'ul' : 'ol', {}, g.passos.map(p => el('li', {}, p))) : null, g.acao ? el('button', { class: 'linha', style: 'margin-bottom:16px', onclick: () => ACOES[g.acao]() }, 'Me leva lá') : null)
@@ -473,7 +476,6 @@ async function carregar() {
   capas.clear(); obras = await banco.todos('obras')
   for (const o of obras) if (/espantoso/i.test(o.titulo + o.serie) && /espantoso/i.test(o.arquivo || '')) { o.titulo = nomeBr(o.titulo); o.serie = nomeBr(o.serie); banco.salvar('obras', o.id, o).catch(() => {}) }
   try { const d = await (await fetch('./demo/obra.json')).json(); const prog = await banco.ler('geral', 'demo') || {}; for (const [k, r] of Object.entries(d.roteiros)) if (!await banco.ler('roteiros', k)) await banco.salvar('roteiros', k, r); obras.push({ ...d.obra, ...prog, demo: true }) } catch (e) { console.warn('demo', e) }
-  await ET.porNaEstante(obras).catch(e => console.warn('bíblia', e))
   desenhar()
 }
 // arquivos compartilhados pelo Android ou por "abrir com"
@@ -486,8 +488,7 @@ await carregar(); rede()
 if (voltou) setTimeout(abrirPedida, 600)
 await B.iniciar({ chaveia: () => chaveIA(), colarChave: t => { chaveIA(); const k = $('colarChave'); if (k) k.value = t }, aparelhos: () => aparelhos(), vozes: () => vozes(), compartilhar: () => P.compartilhar(janela), procurarNova: async () => { try { await AT.procurar(); botaoNova(); if (AT.nova) { fechar(); atualizarApp() } else recado('Você já tem a versão mais recente: ' + VERSAO) } catch { recado('Sem internet agora') } }, filtrar: (l, nome) => { if (L.atual()) L.sairLeitor(); so = { ids: new Set(l.map(o => o.id)), nome }; estante = ''; ver = 'tudo'; pasta = ''; $('busca').value = nome; desenhar(); scrollTo({ top: $('estantes').offsetTop - 80 }) }, redesenhar: () => L.atual() || desenhar(), obras: () => obras, capa: capaDe, abrir: (o, p, j) => abrirObra(o, p === undefined || !p, p, j), buscar: t => { if (L.atual()) L.sairLeitor(); $('busca').value = t; desenhar() }, estudarColecao, estante: k => { if (L.atual()) L.sairLeitor(); verEstante(k) }, ...ACOES })
 setTimeout(() => B.estudar(), 4000); if (nativoPc) lerPastaPc().then(() => nuvemLogo(500)); else nuvemLogo(500)
-const instalar = () => { if (!convite) return false; convite.prompt(); return true }
-if (!P.chegouBiblia(janela, fechar, { instalar, abrir: () => biblia().catch(e => recado(e.message, 6000)) })) P.boasVindas(janela, fechar, { vazia: !obras.some(o => !o.demo && !o.casa), adicionar, instalar })
+P.boasVindas(janela, fechar, { vazia: !obras.some(o => !o.demo && !o.casa), adicionar, instalar: () => { if (!convite) return false; convite.prompt(); return true } })
 setTimeout(async () => { await datar(); separar() }, 6000); setInterval(() => { N.retomar(elo); rede() }, 15000)
 addEventListener('visibilitychange', () => nuvemLogo(document.hidden ? 0 : 1500)); addEventListener('online', () => nuvemLogo())
 setTimeout(() => porGuia().catch(e => console.warn('guia', e)), 5000)

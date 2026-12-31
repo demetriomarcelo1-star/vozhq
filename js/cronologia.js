@@ -1,10 +1,12 @@
 // VozHQ · Cronologia: quando cada história foi publicada pela primeira vez (não a data da reedição digital).
 import { natural } from './arquivos.js'
+import { dataDaSerie } from './series.js'
 const semAc = s => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
 const MESES = ['janeiro', 'fevereiro', 'marco', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro']
 // história | data de capa da primeira parte. As partes seguintes são contadas mês a mês. Vale a primeira linha que combinar.
 const SAGAS = `dinastia (de )?kang|kang dynasty|2001-06
 guerra dos reinos|war of the realms|2019-06*
+graphic novels marvel [0-9]+ guerras secretas|1984-05
 guerras secretas|secret wars|1984-05
 guerras secretas|secret wars|2015-07
 guerra civil ii|guerra civil 2|civil war ii|2016-07
@@ -60,7 +62,7 @@ noite em que gwen stacy morreu|1973-06
 saga do clone|clone saga|1994-10
 fim do aranhaverso|spider geddon|2018-12
 homem aranha (azul|blue)|spider man blue|2002-07
-aranhaverso|spider verse|2015-01
+aranhaverso|spider verse|2015-01*
 um dia a mais|one more day|2007-11
 homem aranha superior|superior spider man|2013-03
 (ultimate )?homem aranha ultimate|ultimate (homem aranha|spider man)|ultimate marvel homem aranha|2000-10
@@ -71,6 +73,7 @@ guerra das armaduras|armor wars|1987-12
 extremis|2005-01
 soldado invernal|winter soldier|2005-01
 vingadores para sempre|avengers forever|1998-12
+vingadores eternamente|avengers forever|1998-12
 vingadores eternamente|avengers forever|2022-02
 novos vingadores|new avengers|2005-01v1
 novos vingadores|new avengers|2010-08v2
@@ -171,24 +174,29 @@ export function identidadeDaCapa(txt, o, ano) {
 /** Número da parte: "Kang 05", "Capítulo 3", "#46". Zero vale; sem número, null. */
 export function parte(o) {
   if (o.interno?.numero != null && !daPasta(o)) return o.interno.numero
-  const n = semExt(o).replace(/\(?(?:19[3-9]\d|20[0-4]\d)\)?/g, ' '), m = n.match(/(?:#|\bn[ºo°.])\s*(\d{1,4})/i) || n.match(/(?:cap[íi]tulo|cap|parte|vol(?:ume)?|ed(?:i[çc][ãa]o)?|n[ºo°])[\s._-]*(\d{1,4})/i) || n.match(/(\d{1,4})(?!.*\d)/); return m ? +m[1] : /^(?:fcbd|alfa|alpha|pr[óo]logo)$/i.test(n.trim()) ? 0 : null
+  const n = semExt(o).replace(/\(?(?:19[3-9]\d|20[0-4]\d)\)?/g, ' ').replace(/(\d)\s*\(?(?:de|of)\s+\d{1,3}\)?(?!\d)/i, '$1 '), m = n.match(/(?:#|\bn[ºo°.])\s*(\d{1,4})/i) || n.match(/(?:cap[íi]tulo|cap|parte|vol(?:ume)?|ed(?:i[çc][ãa]o)?|n[ºo°])[\s._-]*(\d{1,4})/i) || n.match(/(\d{1,4})(?!.*\d)/); return m ? +m[1] : /^(?:fcbd|alfa|alpha|pr[óo]logo)$/i.test(n.trim()) ? 0 : null
 }
 /** Saga conhecida. Com nomes iguais (Guerras Secretas de 1984 e de 2015), o ano no nome ou na pasta decide. */
 const memo = new Map()
+/** "Os anos 2000" é uma década, não o ano da revista. */
+export const decada = o => { const m = semAc(o.pasta).match(/(?:^| )anos (19|20)?(\d0)(?: |$)/); return m ? +((m[1] || (+m[2] >= 30 ? '19' : '20')) + m[2]) : 0 }
+const anoNoNome = o => semExt(o).match(/(?:^|\D)(19[3-9]\d|20[0-4]\d)(?!\d)/)?.[1] || ''
+/** Ano exato da obra: o do nome do arquivo vale mais que o da pasta, e década não conta. */
+const anoCerto = o => { const x = decada(o); if (!x) return o.ano || ''; const n = anoNoNome(o); return n || (o.ano && +o.ano !== x ? o.ano : '') }
 export function saga(o) {
   const k = [o.pasta, o.serie, o.titulo, o.arquivo, o.ano, o.pub?.d, o.interno?.vol, o.interno?.titulo].join('|'); if (memo.has(k)) return memo.get(k)
-  const t = semAc((daPasta(o) ? [o.pasta] : o.interno ? [o.interno.titulo] : [o.titulo, semExt(o), o.serie, o.pasta]).join(' ')), ano = +(o.pub?.d || o.ano || '').slice(0, 4), l = SAGAS.map((x, i) => [i, x]).filter(([, x]) => x[0].test(t))
-  const vol = !daPasta(o) && o.interno?.vol; let r = l[0] || null; const dv = r && vol && l.find(([, x]) => x[3] === vol && x[2] === r[1][2]); if (dv) r = dv; else if (r && ano) r = l.filter(([, x]) => x[2] === r[1][2] || x[0].source === r[1][0].source).map(x => [Math.abs(+x[1][1].slice(0, 4) - ano), x]).filter(x => x[0] <= 3).sort((a, b) => a[0] - b[0])[0]?.[1] || null
+  const t = semAc((daPasta(o) ? [o.pasta] : o.interno ? [o.interno.titulo] : [o.titulo, semExt(o), o.serie, o.pasta]).join(' ')), ano = +(o.pub?.d || anoCerto(o)).slice(0, 4), dec = ano ? 0 : decada(o), longe = x => ano ? Math.abs(+x[1].slice(0, 4) - ano) : Math.max(0, dec - +x[1].slice(0, 4), +x[1].slice(0, 4) - dec - 9), l = SAGAS.map((x, i) => [i, x]).filter(([, x]) => x[0].test(t))
+  const vol = !daPasta(o) && o.interno?.vol; let r = l[0] || null; const dv = r && vol && l.find(([, x]) => x[3] === vol && x[2] === r[1][2]); if (dv) r = dv; else if (r && (ano || dec)) r = l.filter(([, x]) => x[2] === r[1][2] || x[0].source === r[1][0].source).map(x => [longe(x[1]), x]).filter(x => dec || x[0] <= 3).sort((a, b) => a[0] - b[0])[0]?.[1] || null
   r = r && { id: r[0], d: r[1][1].replace('*', ''), mensal: !r[1][1].endsWith('*'), vol: r[1][3] }; if (memo.size > 9000) memo.clear(); memo.set(k, r); return r
 }
 /** Data da publicação original { d: 'AAAA' ou 'AAAA-MM', de }. */
-/** The Amazing Spider-Man (1963): bimestral até o nº 4, depois mensal até o fim dos anos 80. */
-function aranha(o) { if (!/espantoso homem aranha|espetacular homem aranha|amazing spider man/.test(semAc([o.arquivo, o.titulo].join(' '))) || /spectacular|peter parker|(?:19[7-9]|20)\d\d/.test(semAc([o.arquivo, o.titulo, o.serie].join(' ')))) return null; const n = parte(o); return n >= 1 && n <= 325 && Number.isInteger(+n) ? { d: ['1963-03', '1963-05', '1963-07', '1963-09'][n - 1] || somar('1963-10', n - 5), de: 'saga' } : null }
+const serieLonga = o => { const nome = semAc([semExt(o), o.titulo].join(' ')); const d = dataDaSerie(nome, semAc([semExt(o), o.titulo, o.serie, o.pasta].join(' ')), parte(o)); return d ? { d, de: 'saga' } : null }
 export function publicada(o) {
+  const h = !o.pub?.d && soltas.get(o.id); if (h) o = { ...o, id: '', serie: h, pasta: h }
   if (o.pub?.d) return o.pub
-  const a = aranha(o); if (a) return a
+  const a = serieLonga(o); if (a) return a
   const s = !(o.interno?.incerta && !daPasta(o)) && saga(o); if (s) { const n = parte(o); return { d: s.mensal ? somar(s.d, n > 0 && n < 80 ? n - 1 : 0) : s.d, de: 'saga' } }
-  return o.ano ? { d: o.ano, de: 'nome' } : null
+  const c = anoCerto(o), x = decada(o); return c ? { d: c, de: 'nome' } : x ? { d: String(x), de: 'decada' } : null
 }
 export const porExtenso = d => { if (!d) return ''; const [a, m] = d.split('-'); return m ? ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'][m - 1] + ' de ' + a : a }
 /** Aceita "2001", "7/2001", "07-2001", "2001-07" ou "julho de 2001". */
@@ -205,7 +213,7 @@ export function dataImpressa(paginas) {
 }
 const cheia = d => d.length === 4 ? d + '-00' : d
 // ───────── sagas e fases ─────────
-const MARVEL = /(?:^| )(marvel|vingadores|avengers|homem aranha|spider man|x men|hulk|thor|homem de ferro|iron man|capitao america|quarteto fantastico|demolidor|wolverine|deadpool|pantera negra|doutor estranho|justiceiro|motoqueiro fantasma|guardioes da galaxia|surfista prateado|venom)(?: |$)/, DC = /(?:^| )(dc|batman|superman|super homem|mulher maravilha|liga da justica|flash|lanterna verde|aquaman|asa noturna|arlequina|coringa|jovens titas|novos titas|arqueiro verde|esquadrao suicida)(?: |$)/
+const MARVEL = /(?:^| )(marvel|fantastic four|amazing fantasy|tales of suspense|strange tales|daredevil|cerco|secret war|guerra secreta|invasao secreta|imperio secreto|guerra civil|guerra dos reinos|supremos|homens aranha|vingadores|avengers|homem aranha|spider man|x men|hulk|thor|homem de ferro|iron man|capitao america|quarteto fantastico|demolidor|wolverine|deadpool|pantera negra|doutor estranho|justiceiro|motoqueiro fantasma|guardioes da galaxia|surfista prateado|venom)(?: |$)/, DC = /(?:^| )(dc|batman|superman|super homem|mulher maravilha|liga da justica|flash|lanterna verde|aquaman|asa noturna|arlequina|coringa|jovens titas|novos titas|arqueiro verde|esquadrao suicida)(?: |$)/
 const ERAS_M = [['1961-08', 'Era de Prata'], ['1970-01', 'Era de Bronze'], ['1985-01', 'Era Moderna'], ['1996-11', 'Heróis Renascem'], ['1998-01', 'Heróis Retornam'], ['2004-09', 'Grandes eventos'], ['2012-11', 'Nova Marvel'], ['2015-10', 'Totalmente Nova Marvel'], ['2017-11', 'Legado'], ['2018-05', 'Novo Começo']]
 const ERAS_D = [['1956-10', 'Era de Prata'], ['1970-01', 'Era de Bronze'], ['1986-06', 'Pós-Crise'], ['2011-09', 'Os Novos 52'], ['2016-06', 'Renascimento'], ['2021-03', 'Fronteira Infinita']]
 /** Fase editorial em que a obra saiu, ou a que a pessoa escreveu. */
@@ -231,6 +239,23 @@ export function grupos(lista) {
 }
 /** Histórias pela data da primeira publicação; dentro de cada uma, as partes em sequência. Sem data vai para o fim. */
 export const porPublicacao = lista => grupos(lista).flatMap(g => g.obras)
+/** Revista por revista, pela data em que cada uma saiu. No mesmo mês, as da mesma série ficam juntas. Sem data vai para o fim, por história. */
+export function porData(lista) {
+  const com = [], sem = []; for (const o of lista) { const p = publicada(o); p ? com.push([p.de === 'decada' ? +p.d + 5 + '-00' : cheia(p.d), base(o), parte(o) ?? 9999, o]) : sem.push(o) }
+  com.sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]) || a[2] - b[2] || natural(a[3].ordem || a[3].titulo, b[3].ordem || b[3].titulo)); return [...com.map(x => x[3]), ...porPublicacao(sem)]
+}
+/** Capítulos que perderam a pasta ("Capítulo 01") e são exatamente os que faltam numa única história da estante. Só para mostrar e ordenar: a obra não é alterada. */
+let soltas = new Map()
+export const historiaDe = o => soltas.get(o.id) || ''
+export function acharSoltas(lista) {
+  soltas = new Map(); const avulsas = new Map(), historias = new Map(), por = (m, k, o) => { m.has(k) || m.set(k, []); m.get(k).push(o) }
+  for (const o of lista) { const n = parte(o); if (n == null || !generico(o) || o.interno) continue; const d = saga(o) || dataDaSerie(semAc(semExt(o)), semAc([semExt(o), o.serie, o.pasta].join(' ')), n); por(d ? historias : avulsas, d ? o.pasta : o.pasta || '', o) }
+  for (const l of avulsas.values()) {
+    if (l.length < 2) continue
+    const cabe = [...historias].filter(([, h]) => { if (h.length < 2) return false; const ns = [...l, ...h].map(parte); return new Set(ns).size === ns.length && Math.min(...ns) === 1 && Math.max(...ns) === ns.length })
+    if (cabe.length === 1) for (const o of l) soltas.set(o.id, cabe[0][0].split(' / ').pop())
+  }
+}
 export const grupoDe = (o, lista) => grupos(lista.filter(x => !x.demo)).find(g => g.obras.includes(o))
 /** Partes que faltam entre a primeira e a última que a pessoa tem da mesma história e fase. */
 export function faltando(o, lista) { const ns = [...new Set((grupoDe(o, lista)?.obras || []).map(parte).filter(n => n != null))].sort((a, b) => a - b), f = []; if (ns.length < 2 || ns.at(-1) - ns[0] > 60) return f; for (let n = ns[0]; n < ns.at(-1); n++) if (!ns.includes(n)) f.push(n); return f }
