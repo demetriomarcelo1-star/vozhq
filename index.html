@@ -4,6 +4,21 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>VozHQ Dublagem</title>
+<script id="vigia">
+// Se o app não abrir (atualização com defeito), oferece a versão de segurança. Escrito do jeito mais simples, para funcionar mesmo quando o resto falha.
+(function () {
+  var t = setTimeout(mostrar, 25000)
+  addEventListener('error', function (e) { if (e.target && e.target.tagName === 'SCRIPT') mostrar() }, true)
+  addEventListener('unhandledrejection', function (e) { if (!window.vozhqPronto && /import|module|export|Unexpected/i.test(String(e.reason))) mostrar() })
+  function mostrar() {
+    if (window.vozhqPronto || document.getElementById('faixaVigia') || !document.body) return
+    var d = document.createElement('div'); d.id = 'faixaVigia'; d.setAttribute('role', 'alert')
+    d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:999999;padding:16px;background:#ffc91f;color:#101214;font:600 17px/1.4 sans-serif;display:flex;flex-wrap:wrap;gap:12px;align-items:center'
+    d.innerHTML = 'O app está demorando para abrir. Sua estante está guardada. <a href="./segura/index.html" style="background:#101214;color:#fff;border-radius:10px;padding:14px 18px;text-decoration:none">Abrir a versão de segurança</a>'
+    document.body.appendChild(d); var i = setInterval(function () { if (window.vozhqPronto) { d.remove(); clearInterval(i) } }, 500)
+  }
+})()
+</script>
 <script src="./js/voltaapk.js"></script>
 <meta name="description" content="Leitor de quadrinhos e livros com dublagem neural em português do Brasil.">
 <meta name="theme-color" content="#101214">
@@ -58,10 +73,10 @@
     <div class="menu">
       <div class="abas" role="group" aria-label="Seções"><button data-ver="tudo" aria-pressed="true">Biblioteca</button><button data-ver="lendo" aria-pressed="false">Histórico</button></div>
       <button class="linha" data-abrir="vozes">Vozes</button><button class="linha" data-abrir="personagens">Personagens</button><button class="linha" data-abrir="dicionario">Dicionário</button><button class="linha" data-abrir="nuvem">Nuvem</button><button class="linha" data-abrir="chaveia">Chave da IA</button><button class="linha" id="bAparelhos" data-abrir="aparelhos" hidden>Meus aparelhos</button><button class="linha soCel" data-abrir="compartilhar">Compartilhar</button><button class="linha" id="pastaNuvem" hidden><svg aria-hidden="true"><use href="#i-cadeado"/></svg>Minha pasta no Drive</button>
-      <span class="espaco"></span><input type="search" id="busca" placeholder="Pesquisar títulos" aria-label="Pesquisar títulos">
+      <span class="espaco"></span><input type="search" id="busca" placeholder="Nome, #número ou ano" aria-label="Pesquisar títulos por nome, número ou ano" autocomplete="off" autocapitalize="off" spellcheck="false">
     </div>
     <div id="estantes" class="estantes" role="group" aria-label="Estantes"></div>
-    <div class="filtros"><select id="fPasta" aria-label="Pasta"></select><select id="fOrdem" aria-label="Ordem"><option value="historia">Ordem de publicação</option><option value="titulo">Título de A a Z</option><option value="recente">Lidas recentemente</option><option value="nova">Adicionadas por último</option></select><span id="conta"></span></div>
+    <div class="filtros"><select id="fPasta" aria-label="Pasta"></select><select id="fOrdem" aria-label="Ordem"><option value="historia">Ordem de publicação</option><option value="saga">Agrupadas por história</option><option value="titulo">Título de A a Z</option><option value="recente">Lidas recentemente</option><option value="nova">Adicionadas por último</option></select><span id="conta"></span></div>
     <div id="envio" hidden><progress id="envioBarra" max="1" value="0" aria-label="Envio"></progress><button class="linha" id="envioParar">Parar</button></div><p id="aviso" role="status"></p>
     <section id="destaque" aria-label="Continuar lendo"></section>
     <div id="prateleiras"></div>

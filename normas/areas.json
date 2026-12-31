@@ -1,0 +1,13 @@
+{
+ "_": "Partes do app. Quem muda uma parte declara no publicar.sh; as outras têm de sair iguais ao que está no ar. Arquivos listados só podem mudar com a parte declarada. Os que servem a várias partes (app.js, texto.js, audio.js, leitor.js, util.js, estilo.css, index.html) são vigiados pelo espelho.",
+ "hq": ["diretor.js", "visao.js", "visao-worker.js", "elenco.js", "gente.js", "letras-worker.js", "demo/", "mundo.txt"],
+ "livro": ["leitura.js", "colunas.js"],
+ "doc": ["colunas.js"],
+ "biblia": ["biblia.js", "casabiblia.js", "cenas.js", "etiope.js", "resumos.js", "biblia/"],
+ "bitoca": ["bitoca.js", "agente.js", "ordens.js", "saber.js", "saber.json", "ia.js"],
+ "estante": ["busca.js", "cronologia.js", "series.js", "estantes.js", "acervo.js"],
+ "janelas": ["personagens.js", "partilha.js", "cadeado.js", "acesa.js"],
+ "nuvem": ["nuvem.js", "meudrive.js", "direto.js", "nuvem.json", "volta.html"],
+ "voz": ["voz-worker.js", "som.js", "som-worker.js", "diccao.js", "fonemas.txt", "modelos/"],
+ "seguranca": ["atualizar.js", "banco.js", "sw.js", "voltaapk.js", "manifest.webmanifest", "vendor/"]
+}
