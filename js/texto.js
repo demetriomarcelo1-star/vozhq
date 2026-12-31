@@ -1,5 +1,6 @@
 // VozHQ · Texto: corrige o que a OCR errou, devolve caixa normal e prepara a pronúncia brasileira.
 import { comoSeLe, comoSeLeDocumento, romanos } from './leitura.js'
+import { textoBiblia } from './biblia.js'
 export const chave = s => String(s).normalize('NFC').trim().toLocaleLowerCase('pt-BR').replace(/\s+/g, ' ')
 const semAcento = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
 const P = '(?<![\\p{L}\\p{N}])', F = '(?![\\p{L}\\p{N}])'
@@ -266,6 +267,8 @@ export const definirDiccao = f => dicao = f
  */
 export function paraFala(t, leitura = 'hq') {
   let s = ' ' + String(t).normalize('NFC') + ' '
+  const segue = leitura === 'biblia' && /[,;:]$/.test(String(t).trim()) // a frase continua no versículo seguinte: a voz não cai
+  if (leitura === 'biblia') { s = ' ' + textoBiblia(s) + ' '; leitura = 'livro' }
   if (leitura === 'hq' || leitura === 'bitoca') s = romanos(s, extenso)
   if (leitura === 'livro' || leitura === 'doc') s = s.replace(/\s*(?:[.…·_]\s?){5,}\s*(\d{1,4})(?!\d)/g, '. Página $1. ').replace(/[.…·_]{5,}/g, ', ')
   if (leitura === 'livro' || leitura === 'doc') s = (leitura === 'doc' ? comoSeLeDocumento : comoSeLe)(s, extenso, w => posto.has(w.toLowerCase()) || nomes.has(w.toLowerCase()))
@@ -284,7 +287,7 @@ export function paraFala(t, leitura = 'hq') {
   s = s.replace(/(?<!\p{L})\p{Lu}{2,}(?!\p{L})/gu, w => SIGLAS.test(w) || w.length < 4 && !posto.has(w.toLowerCase()) ? w : w.toLowerCase())
   for (const [r, v] of INTERJ) s = s.replace(r, v)
   s = s.replace(/(\p{L})\1{3,}/giu, '$1$1$1').replace(/[!?]{2,}/g, m => m.includes('?') ? '?' : '!').replace(/\s+([,.;:!?])/g, '$1').replace(/,(?:\s*,)+/g, ',').replace(/,+\s*([.!?;:])/g, '$1').replace(/([.!?]),/g, '$1').replace(/\s+/g, ' ').replace(/^[\s,;:.]+(?=\p{L})/u, '').trim()
-  if (s && !/[.!?]$/.test(s)) s = s.replace(/[,;:\-]+$/, '') + '.'
+  if (s && !/[.!?]$/.test(s) && !(segue && /[,;:]$/.test(s))) s = s.replace(/[,;:\-]+$/, '') + '.'
   return s
 }
 

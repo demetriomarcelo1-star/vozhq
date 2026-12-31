@@ -3,6 +3,8 @@ import { dublador } from './elenco.js'
 import { interpretar } from './diretor.js'
 import { paraFala, respirar } from './texto.js'
 import { acabar } from './som.js'
+import { acesa } from './acesa.js'
+import { TONS, generoDe, tomDoVersiculo } from './biblia.js'
 export { pausar, melodia, mudarAltura, entonar } from './som.js'
 
 const nativo = window.VozNativa
@@ -83,10 +85,10 @@ function acabamento(a, r) {
 const cache = new Map()
 /** Gera (ou reaproveita) o áudio de um trecho. */
 function gravar(texto, voz, ritmoGerado, passos, canto = 1, silencio = 400, desvio = 1, pr = 0) {
-  const k = [texto, voz.id, JSON.stringify(voz.mix), ritmoGerado.toFixed(2), canto.toFixed(2), silencio, desvio.toFixed(3)].join('|')
+  const k = [texto, voz.id, JSON.stringify(voz.mix), ritmoGerado.toFixed(2), canto.toFixed(2), voz.estica || 1, silencio, desvio.toFixed(3)].join('|')
   if (cache.has(k)) { const v = cache.get(k); cache.delete(k); cache.set(k, v); apressar(v.pedido, pr); return v } // o mesmo trecho nunca é gravado duas vezes, mesmo que o capricho mude no caminho
   const m = { texto, mix: voz.mix, ritmo: ritmoGerado, passos }
-  const cru = pedir(m, pr), p = cru.then(async r => ({ ...r, audio: await acabamento(r.audio, [r.taxa, texto, silencio, canto, voz.altura, desvio]) }))
+  const cru = pedir(m, pr), p = cru.then(async r => ({ ...r, audio: await acabamento(r.audio, [r.taxa, texto, silencio, canto, voz.altura, desvio, voz.estica]) }))
   p.pedido = cru.pedido; p.catch(() => cache.delete(k)); cache.set(k, p); if (cache.size > 60) cache.delete(cache.keys().next().value)
   return p
 }
@@ -101,8 +103,9 @@ export function preparar(fala, elenco, op) {
   const voz = { ...dublador(elenco.voz), ...(elenco.ajuste || {}) }
   voz.tom = (dublador(elenco.voz).tom) * (elenco.tom || 1); voz.ritmo = dublador(elenco.voz).ritmo * (elenco.ritmo || 1)
   if (elenco.efeito !== undefined && elenco.efeito !== null) voz.efeito = elenco.efeito
-  if ((op.leitura === 'livro' || op.leitura === 'doc') && voz.id === 'helena') voz.mix = NARRADORA
+  if (['livro', 'doc', 'biblia'].includes(op.leitura) && voz.id === 'helena') voz.mix = NARRADORA
   const r = interpretar(fala, voz, op); if (op.leitura === 'livro' || op.leitura === 'doc') { r.silencio = Math.round(220 / Math.max(.8, op.ritmo || 1)); r.pausa = Math.round(260 / Math.max(.8, op.ritmo || 1)) } // leitura corrida: respira no ponto e segue
+  if (op.leitura === 'biblia') { const g = generoDe(fala.genero), e = TONS[tomDoVersiculo(fala.texto, fala.genero)], k = Math.max(.8, op.ritmo || 1) * voz.ritmo; r.ritmo *= g.ritmo / e.calma; r.canto = Math.min(2.1, r.canto * g.canto * e.canto); r.volume *= e.vol; r.sala = Math.max(r.sala, e.sala); r.desvio = e.desvio; r.silencio = Math.round(g.ponto / k); r.pausa = Math.round((/[,\p{L}]$/u.test(fala.texto) && fala.genero !== 'titulo' ? g.ponto * .5 : g.verso) / k * e.pausa) } // versículo que continua no seguinte quase não para
   const partes = respirar(paraFala(fala.texto, op.leitura), 210, estado.custo > .8)
   // A altura muda na reprodução; o ritmo é compensado na geração para a fala não encolher.
   return { receita: r, voz, partes, leitura: op.leitura, gravar: (i, pr) => gravar(partes[i], voz, r.ritmo / r.tom, op.passos > 6 ? op.passos : op.capricho && estado.custo && estado.custo < .3 ? 8 : estado.custo > .95 ? 4 : 5, r.canto, Math.round(r.silencio * r.tom), r.desvio, pr) }
@@ -131,6 +134,7 @@ function montar(buf, r, pan) {
     case 'bruto': fora.gain.value *= .62; por(filtro('lowshelf', 230, 5)); por(filtro('highshelf', 5600, -3)); r.gas = Math.max(r.gas, .18); break
     case 'rocha': { fora.gain.value *= .55; const m = ctx.createGain(); m.gain.value = .78; for (const [hz, q] of [[31, .16], [47, .1]]) { const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'triangle'; o.frequency.value = hz; g.gain.value = q; o.connect(g); g.connect(m.gain); o.start(); fontes.push(o) } por(m); por(filtro('lowshelf', 200, 7)); por(filtro('highshelf', 5000, -4)); r.gas = Math.max(r.gas, .3); break }
     case 'abismo': fonte(r.tom * .97, .55, cab); por(filtro('lowshelf', 170, 6)); salaExtra += .28; grande = true; break
+    case 'profundo': por(filtro('lowshelf', 210, 3)); por(filtro('peaking', 2900, 2)); break // corpo no grave e brilho nas consoantes
     case 'divino': por(filtro('lowshelf', 180, 3)); salaExtra += .12; grande = true; break
     case 'armadura': { por(filtro('highpass', 260)); por(filtro('peaking', 2100, 7, .9)); por(filtro('lowpass', 6200)); const d = ctx.createDelay(.05), g = ctx.createGain(); d.delayTime.value = .011; g.gain.value = .42; no.connect(d); d.connect(g); g.connect(fora); r.gas = Math.max(r.gas, .12); break }
     case 'robo': { const m = ctx.createGain(), o = ctx.createOscillator(), og = ctx.createGain(); m.gain.value = .55; o.type = 'square'; o.frequency.value = 58; og.gain.value = .45; o.connect(og); og.connect(m.gain); o.start(); fontes.push(o); por(m); por(filtro('peaking', 1500, 5)); break }
@@ -152,7 +156,9 @@ function mapaVoz(a) {
 }
 
 /** Interpreta uma fala inteira. aoPalavra(i) marca a palavra exibida em curso. */
-export async function dublar(prep, fala, { pan = 0, aoPalavra = () => {}, aoComecar = () => {}, aoNivel = () => {} } = {}) {
+export async function dublar(prep, fala, op) { const eu = 'voz' + ++vozes; acesa(eu, true); try { return await dublarJa(prep, fala, op) } finally { acesa(eu, false) } }
+let vozes = 0
+async function dublarJa(prep, fala, { pan = 0, aoPalavra = () => {}, aoComecar = () => {}, aoNivel = () => {} } = {}) {
   ligar(); parar()
   const eu = tocando = { fontes: [], parado: false }
   const palavras = fala.texto.split(/\s+/).filter(Boolean), peso = palavras.map(p => Math.max(1.4, paraFala(p, prep.leitura).replace(/[^\p{L}]/gu, '').length + .8)), total = peso.reduce((a, b) => a + b, 0)
@@ -169,12 +175,12 @@ export async function dublar(prep, fala, { pan = 0, aoPalavra = () => {}, aoCome
     let vigia; await new Promise((fim, erro) => {
       eu.fim = fim; principal.onended = fim
       // Se o aparelho cortar o som no meio (ligação, tela, outro app), religa; se não voltar, avisa em vez de ficar parado.
-      let antesT = -1, preso = 0; vigia = setInterval(() => { if (document.hidden) return; const t = ctx.currentTime; if (t > ini + dur + 1.5) return fim(); if (t !== antesT) { antesT = t; preso = 0; return } if (++preso === 2 || preso === 5) ctx.resume().catch(() => {}); if (preso > 9) erro(Error('O som do aparelho parou')) }, 1000)
+      let antesT = -1, preso = 0; vigia = setInterval(() => { const t = ctx.currentTime; if (t > ini + dur + 1.5) return fim(); if (document.hidden) { if (ctx.state !== 'running') ctx.resume().catch(() => {}); antesT = -1; return } if (t !== antesT) { antesT = t; preso = 0; return } if (++preso === 2 || preso === 5) ctx.resume().catch(() => {}); if (preso > 9) erro(Error('O som do aparelho parou')) }, 1000)
       fontes.forEach(f => { if (f.buffer) f.start(ini) })
       let ult = -1
       const passo = () => {
         if (eu.parado || tocando !== eu) return
-        const x = (ctx.currentTime - ini) / dur; if (x >= 1) return
+        const x = (ctx.currentTime - Math.min(.5, ctx.outputLatency || 0) - ini) / dur; if (x >= 1) return // desconta o atraso até o alto-falante
         const q = a0 + mapa(x) * (a1 - a0) + .004; let k = 0; while (k + 1 < acum.length && acum[k + 1] <= q) k++
         if (k !== ult) { ult = k; aoPalavra(k) }
         const pos = Math.max(0, x) * g.audio.length | 0; let e = 0; for (let j = pos; j < Math.min(g.audio.length, pos + 700); j += 7) e += Math.abs(g.audio[j]); aoNivel(Math.min(1, e / 100 * 5))

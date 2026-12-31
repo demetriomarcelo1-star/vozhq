@@ -10,7 +10,6 @@ export function estanteDe(o) {
   if (/^(cb[zrt7]|zip|rar|jpe?g|png|webp|gif|avif|bmp)$/.test(e)) return 'hq'
   if (/\b(contrato|recibo|curriculo|apostila|relatorio|manual|boleto|fatura|declaracao|certificado|trabalho de|tcc|edital|procuracao|ata de|oficio|orcamento)\b/.test(nome) && o.classe !== 'hq') return 'doc'
   if (/^(epub|fb2)$/.test(e)) return 'livro'
-  if (o.classe === 'hq' && /^(?:meus )?(livros?|apostilas?|estudos?)(?: \/|$)/.test(sem(o.pasta))) return o.total >= 60 ? 'livro' : 'doc' // guardado na pasta Livros: papel colorido enganou o olho do app
   if (o.classe) return o.classe
   if (/^(docx?|txt|md|html?)$/.test(e) || o.texto) return o.total >= 60 ? 'livro' : 'doc'
   return 'hq'
