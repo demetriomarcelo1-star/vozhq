@@ -31,6 +31,7 @@ Mais de uma sessão mexe no VozHQ. Antes de começar **e** antes de publicar, bu
 - particular: nenhuma chave, e-mail ou arquivo de revista na pasta publicada;
 - Bíblia: abre, lista os livros e mostra um capítulo;
 - pesquisa: nome, acento, número com #, ano e erro de digitação;
+- falas: narração é do narrador, fala de personagem não vira narração;
 - segurança: a versão de segurança abre, lê e volta;
 - espelho: partes não pedidas iguais às do ar;
 - uso: conversa, toque no telefone, comandos, IA fora do ar, chave, voz do Android e as leituras separadas.

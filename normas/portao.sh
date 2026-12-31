@@ -12,6 +12,7 @@ dados|cd normas; node dados.cjs
 busca|cd normas; node busca.cjs
 biblia|cd normas; node biblia.cjs
 segura|cd normas; node segura.cjs
+falas|cd normas; node falas.cjs
 conversa|cd testes; node conversa.cjs
 toque|cd testes; node toque.cjs 'cel Android'
 comandos|cd testes; node agente.cjs local

@@ -2,6 +2,7 @@
 import { chave, conhecida } from './texto.js'
 import { dublador, reconhecer, generoDoTexto, todosNomes } from './elenco.js'
 import { semelhanca } from './visao.js'
+import { decidirJuntos } from './juntos.js'
 
 // ritmo × tom × volume; canto = quanto a voz sobe e desce; silencio = maior pausa dentro da fala (ms); pausa antes da próxima fala (ms); reverberação extra
 export const EMOCOES = {
@@ -104,7 +105,8 @@ export function comJeito(f, j, g) {
 
 // ───────── quem fala ─────────
 let nomesRe
-const acharNome = s => { nomesRe ||= new RegExp('^(?:(?:ei|oi|olá|o|a|meu|minha|caro|cara|grande|velho|poderoso) )?(' + todosNomes().sort((a, b) => b.length - a.length).map(x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')$', 'iu'); const m = s.trim().match(nomesRe); return m && reconhecer(m[1])?.nome }
+const jaAchado = new Map(), acharNome = s => { if (jaAchado.has(s)) return jaAchado.get(s); if (jaAchado.size > 3000) jaAchado.clear(); const n = acharNome1(s); jaAchado.set(s, n); return n }
+const acharNome1 = s => { nomesRe ||= new RegExp('^(?:(?:ei|oi|olá|o|a|meu|minha|caro|cara|grande|velho|poderoso) )?(' + todosNomes().sort((a, b) => b.length - a.length).map(x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')$', 'iu'); const m = s.trim().match(nomesRe); return m && reconhecer(m[1])?.nome }
 /** Primeiro personagem citado numa narração. */
 let achaPrimeiro
 function primeiroNome(t, extras) { const escapa = x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); achaPrimeiro ||= new RegExp('(?<!\\p{L})(?:' + todosNomes().sort((a, b) => b.length - a.length).map(escapa).join('|') + ')(?!\\p{L})', 'u'); const p0 = t.match(achaPrimeiro); let m = p0 && [p0.index, p0[0]]; for (const n of extras) { const i = t.search(new RegExp('(?<!\\p{L})' + escapa(n) + '(?!\\p{L})', 'u')); if (i >= 0 && (!m || i < m[0] || i === m[0] && n.length > m[1].length)) m = [i, n] } if (!m) return ''; const r = reconhecer(m[1]); return /^(?:Brigada|Vingadores|Quarteto|X-Men|Liga|Jovens|Guardiões)/.test(r?.nome || m[1]) ? '' : r?.nome || m[1] }
@@ -119,7 +121,7 @@ export function vocativo(t, extras = []) {
 }
 // Frases que entregam quem fala, mesmo sem o nome. Só valem para quem já é esperado na história.
 const ENTREGA = [
-  ['Hulk', /(?<!\p{L})(?:ningu[ée]m|nada|nenhum\p{L}*|n[ãa]o)(?!\p{L})[^.!?]{0,60}(?:det[ée]m|deter|prende\p{L}*|escapa\p{L}*|machuca\p{L}*|feri\p{L}*|para\p{L}*|vence\p{L}*|derrota\p{L}*)[^.!?]{0,12}(?<!\p{L})(?:o|do|no) hulk(?!\p{L})|hulk (?:[ée]|vai) (?:o )?(?:mais forte|esmagar|destruir)/iu],
+  ['Hulk', /(?<!\p{L})(?:ningu[ée]m|nada|nenhum\p{L}*)(?!\p{L})[^.!?]{0,60}(?:det[ée]m|deter|prende\p{L}*|escapa\p{L}*|machuca\p{L}*|feri\p{L}*|para\p{L}*|vence\p{L}*|derrota\p{L}*)[^.!?]{0,12}(?<!\p{L})(?:o|do|no) hulk(?!\p{L})|hulk (?:[ée]|vai) (?:o )?(?:mais forte|esmagar|destruir)/iu],
   ['Thor', /sou o deus do trov[ãa]o|meu (?:poderoso |encantado )?martelo|filho de odin,? (?:n[ãa]o|jamais|te)|loki,? meu (?:arqui-?inimigo|irm[ãa]o)|(?:maligno|maldito|amaldi[çc]oado) irm[ãa]o|(?:nobre|poderoso) odin/iu],
   ['Loki', /(?:meu|minha|meus) (?:meio-irm[ãa]o|proje[çc][ãa]o mental|feiti[çc]os?|poderes m[áa]gicos)|sou o deus da (?:trapa[çc]a|mentira)|gra[çc]as a loki|(?:maldito|tolo) thor|loki (?:[ée] p[áa]reo|vencer[áa]|triunfar[áa])|tocar[áa] loki/iu],
   ['Homem de Ferro', /(?:minha|da minha) armadura|meus? (?:transist?ores|propulsores?|raios? repulsor\p{L}*|botas a jato|sistemas? de propuls[ãa]o)|minhas baterias/iu],
@@ -174,10 +176,12 @@ function esperado(memoria, n) {
 export const PESO = { visto: 4, citado: 6, equipe: 2, bv: .02, bc: .015, bt: -.01, nuvem: .85, balao: .8, memo: .68, t: 100 }
 let achaNomes
 /** Personagens conhecidos citados num texto (com equipes e identidades secretas). */
+const jaCitados = new Map()
 export function citados(t) {
+  if (jaCitados.has(t)) return new Set(jaCitados.get(t)); if (jaCitados.size > 3000) jaCitados.clear()
   achaNomes ||= new RegExp('(?<!\\p{L})(' + [...todosNomes(), ...Object.keys(EQUIPES)].sort((a, b) => b.length - a.length).map(x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')(?!\\p{L})', 'giu')
   const out = new Set(); for (const m of t.matchAll(achaNomes)) { if (!/^\p{Lu}/u.test(m[1])) continue; const e = Object.keys(EQUIPES).find(k => chave(k) === chave(m[1])); if (e) EQUIPES[e].forEach(n => out.add(n)); else { const n = reconhecer(m[1])?.nome; if (n) out.add(n) } }
-  return out
+  jaCitados.set(t, [...out]); return out
 }
 // Quem se espanta com o gigante não é o gigante.
 const ESPANTO = /(?<!\p{L})(?:ele est[áa] viv|(?:n[ãa]o [ée]|isso [ée]) humano|marciano|monstro|criatura|aberra[çc][ãa]o|socorro|que [ée] isso na minha frente|fujam|parad[oa],? (?:ou|sen[ãa]o)|ou eu atiro|voc[êe] viu aquilo|ele (?:arrancou|levantou|quebrou|destruiu)|essa coisa|aquela coisa|corram)/iu
@@ -221,6 +225,26 @@ export function perfilDe(m, quem) {
   return o
 }
 
+// Narração escrita numa caixa clara, que parece balão: quem conta a história abre com tempo ou lugar, fala dos outros e nunca de si nem com alguém.
+const ABRE = /^(?:(?:mas|e|assim),? )?(?:por onde andar[áa] [oa] |neste instante el[ea] |enquanto(?: isso)?(?!\p{L})|(?:segundos|minutos|horas|dias|semanas|meses|anos|momentos|instantes) (?:depois|mais tarde|antes)|(?:pouco|logo|muito) (?:depois|antes)|mais tarde|em (?:seguida|minutos|segundos|instantes|breve)|s[úu]bit[oa](?:mente)?|de repente|(?:e|mas) ent[ãa]o,|naquel[ea] (?:momento|instante|noite|dia|manh[ãa]|tarde)|ness[ea] (?:momento|instante|noite)|na (?:manh[ãa]|noite) seguinte|no dia seguinte|de volta (?:a|à|ao|às|aos)(?!\p{L})|(?:n[ao]|em) [^,.!?…]{3,40}, (?:um|uma|o|a|os|as|dentro) |o lugar:|a [ée]poca:|longe dali|em outr[oa] |n[ãa]o muito longe|s?sim que |quando [oa] |totalmente )/iu
+const PESSOA = /(?<!\p{L})(?:eu|me|mim|comigo|meus?|minhas?|voc[êe]s?|te|ti|teus?|tuas?|n[óo]s|nos|noss[oa]s?|a gente|estou|estamos|sou|somos|vou|vamos|posso|podemos|tenho|temos|preciso|precisamos|quero|queremos|sei|sabemos|devo|devemos|acho|creio|fui|vi|veja[m]?|olhe[m]?|ei|hah?|bah|ah|oh|uau|droga|senhor(?:a|es)?|aqui|(?:\p{L}{2,})(?:arei|erei|irei|aremos|eremos|iremos))(?!\p{L})/iu
+const CONTA = /(?<!\p{L})(?:um indiv[íi]duo|uma (?:figura|voz|estranha|gigantesca|enorme|pequena|poderosa)|(?:seu|seus|sua|suas) (?:poderos|incr[íi]ve|perseguidor|pr[óo]pri)\p{L}*|como (?:um raio|se|em resposta)|come[çc]a a|se abre|atravessando|deixando|observa|assiste|acredita que)(?!\p{L})/iu
+export function ehNarracao(t) { return t.split(/\s+/).length >= 5 && !PESSOA.test(t) && !/^["“]/.test(t) && !/\?!|!!/.test(t) && ABRE.test(t) && (/(?:…|\.)$/.test(t) || t.length > 60 || CONTA.test(t)) }
+
+/** Confere o que a IA respondeu: narração é do Narrador, e quem é chamado pelo nome não é quem fala. */
+export function conferirIA(falas) {
+  for (const f of falas) if (f.quem !== 'Narrador') {
+    if (ehNarracao(f.texto)) { f.quem = 'Narrador'; f.perfil = {}; continue }
+    const n = reconhecer(f.quem)?.nome
+    if (n && vocativo(f.texto).includes(n) && !new RegExp('(?:sou|chamo|aqui [ée]|eu,) (?:[oa] )?(?:\\p{L}+ )?' + n, 'iu').test(f.texto)) f.suspeita = n
+  }
+  falas.forEach((f, i) => { // só troca quando a conversa do mesmo quadro mostra com quem ele fala
+    if (!f.suspeita) return; const v = [falas[i - 1], falas[i + 1]].filter(g => g && g.quem !== 'Narrador' && g.quem !== f.suspeita && !g.suspeita && String(g.quadro) === String(f.quadro))
+    if (v.length === 1) { f.quem = v[0].quem; f.perfil = v[0].perfil } delete f.suspeita
+  })
+  return falas
+}
+
 export function atribuir(falas, memoria, extras = [], titulo = '', pagina = 0) {
   memoria.rostos ||= []; memoria.proximo ||= 1
   for (const f of falas) if (f.rosto?.vazio > .5) f.visual = null // não há ninguém no recorte: não serve de lembrança
@@ -235,8 +259,12 @@ export function atribuir(falas, memoria, extras = [], titulo = '', pagina = 0) {
     const pessoal = /(?<!\p{L})(?:eu|meu|minha|voc[êe]s?|vamos|me|n[óo]s|estou|sou|preciso)(?!\p{L})/iu.test(t)
     const recorda = /^(?:enquanto|naquel[ea]|mais tarde|logo|horas|minutos|dias|em outr[oa]|longe|a seguir|e assim|de repente|h[áa] muito|era uma vez|no dia|na manh[ãa]|pr[óo]xim|continua|fim|capítulo|parte|mas )/iu.test(t)
     f.narra = f.tipo === 'legenda' && (cor || !pessoal || recorda) || f.tipo === 'titulo' || f.tipo === 'solto' && (f.claro < 150 || cor || recorda || !f.noQuadro)
-    if (f.narra) { f.quem = 'Narrador'; f.certeza = f.tipo === 'legenda' ? .9 : .6 }
+    if (!f.narra && /^(?:balao|nuvem|legenda|solto)$/.test(f.tipo) && ehNarracao(t)) f.narra = f.contada = true
+    if (f.narra) { f.quem = 'Narrador'; f.certeza = f.tipo === 'legenda' || f.contada ? .9 : .6 }
   }
+  falas.forEach((f, i) => { // a narração termina em "…" e continua na caixa seguinte
+    const a = falas[i - 1]; if (!f.narra && !f.travado && a?.narra && a.tipo !== 'titulo' && /(?:…|\.\.\.)$/.test(a.texto) && /^(?:…|\.\.\.)\s*\p{Ll}/u.test(f.texto) && f.texto.split(/\s+/).length > 4 && !PESSOA.test(f.texto)) { f.narra = f.contada = true; f.quem = 'Narrador'; f.certeza = .9 }
+  })
   for (const f of falas) if (f.tipo === 'nuvem' && /^(?:chamando|al[ôo]|aten[çc][ãa]o)|c[âa]mbio!?$/iu.test(f.texto)) f.tipo = 'balao' // rádio, não pensamento
   // 2. pistas no texto (nome próprio desconhecido chamado duas vezes na obra também entra no elenco)
   memoria.chamados ||= {}
@@ -340,6 +368,13 @@ export function atribuir(falas, memoria, extras = [], titulo = '', pagina = 0) {
   }
   for (const f of falas) if (f.tipo === 'nuvem' && !f.narra && !/^Voz /.test(f.quem)) { if (f.quem === memoria.pensa.nome) memoria.pensa.n++; else if (--memoria.pensa.n < 0) memoria.pensa = { nome: f.quem, n: 1 } }
   memoria.pensador = falas.some(f => f.tipo === 'nuvem' && !f.narra) ? dono : ''
+  // 3f. a página inteira de uma vez
+  if (falas.some(f => !f.narra && f.rosto?.sim)) {
+    const deste = mundoDaRevista(memoria), cand = new Set(Object.keys(memoria.elenco).filter(n => reconhecer(n) && esperado(memoria, n) !== null && (!deste || mundo(n) === deste || cita.has(n))))
+    for (const f of falas) if (!f.narra) { if (f.quem && !/^Voz /.test(f.quem)) cand.add(f.quem); for (const n of f.chama || []) cand.add(n) }
+    for (const f of falas) if (!f.narra && f.rosto?.e && f.rosto.vazio < .35) { f.lembra = {}; for (const r of memoria.rostos) if (r.e && r.ok && !/^Voz /.test(r.nome)) for (const e of [r.e, ...(r.es || [])]) { const x = Math.max(0, cosseno(e, f.rosto.e) - .35); if (x > (f.lembra[r.nome] || 0)) f.lembra[r.nome] = x } }
+    decidirJuntos(falas, { candidatos: [...cand], sims: f => f.rosto?.sim && f.rosto.vazio < .35 ? f.rosto.sim : null, esperado: n => { const e = memoria.elenco[n]; return !e ? null : e.v !== undefined && Math.abs(memoria.folha - e.v) <= PESO.visto ? 'v' : e.c !== undefined && Math.abs(memoria.folha - e.c) <= PESO.citado ? 'c' : 't' }, generoDe: n => { const c = reconhecer(n); return c && dublador(c.voz).genero }, citados, terceira: TERCEIRA, longe, memoria })
+  }
   // 4. memória visual do figurino
   for (const f of falas) if (!f.narra && !f.travado && f.visual) {
     const banidos = new Set([...f.chama || [], ...f.fora || []]); for (const g of falas) if (g !== f && g.quem && !g.narra && String(g.quadro) === String(f.quadro) && longe(f, g)) banidos.add(g.quem)
@@ -350,14 +385,17 @@ export function atribuir(falas, memoria, extras = [], titulo = '', pagina = 0) {
     if (!f.quem && m && s > (f.rosto?.e ? PESO.memo : .66)) { f.quem = m.nome; f.certeza = Math.min(.7, s - .05) }
   }
   // 5. quem sobrou vira "Voz n", estável pela aparência ou pela alternância
+  const talvez = new Map()
   falas.forEach((f, i) => {
     if (f.narra || f.quem) return
     const ant = falas[i - 1], ant2 = falas[i - 2]
     if (ant2 && !ant2.narra && ant && !ant.narra && String(ant2.quadro) === String(f.quadro) && !f.visual && ant.quem !== ant2.quem) { f.quem = ant2.quem; f.certeza = .4; return }
     if (f.tipo === 'nuvem') { const p = falas.slice(0, i).reverse().find(g => !g.narra); if (p?.tipo === 'nuvem' && p.quem) { f.quem = p.quem; f.certeza = .4; if (f.visual) aprender(memoria, p.quem, f.visual, f.rosto?.e); return } }
+    const palpite = f.prob?.find(x => x[1] !== '?')?.[1], igual = palpite && f.prob[0][0] > .3 && talvez.get(palpite)
+    if (igual) { f.quem = igual; f.certeza = .3; return } // mesmo palpite na página: mesma voz, ainda sem nome
     let n = 'Voz ' + memoria.proximo
     if (!f.visual) { const na = new Set(falas.filter(g => String(g.quadro) === String(f.quadro)).map(g => g.quem)); let k = 1; while (na.has('Voz ' + k)) k++; n = 'Voz ' + k; memoria.proximo = Math.max(memoria.proximo, k + 1) } else memoria.proximo++
-    f.quem = n; f.certeza = .3
+    f.quem = n; f.certeza = .3; if (palpite && f.prob[0][1] === palpite && f.prob[0][0] > .3) talvez.set(palpite, n)
     if (f.visual) aprender(memoria, n, f.visual, f.rosto?.e)
   })
   for (const f of falas) if (f.certeza >= .93 && f.visual && !f.narra) { // quem era "Voz n" acabou de se apresentar

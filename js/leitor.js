@@ -13,7 +13,7 @@ import * as CB from './casabiblia.js'
 import { falasBiblia, generoDe, lugarBiblia, verbetesDaPagina } from './biblia.js'
 import { abrir as abrirArquivo, prosa, paragrafosPdf, completarPagina, sumarioColado, qualTroca, ilegivel } from './arquivos.js'
 
-const VERSAO_ROTEIRO = 8, VERSAO_PROSA = 9 // 9: a frase continua na linha e na página seguinte
+const VERSAO_ROTEIRO = 9, VERSAO_PROSA = 9 // 9: a frase continua na linha e na página seguinte
 let obra = null, doc = null, falas = [], quadros = [], n = 1, i = 0, tocando = false, vez = 0, aoSair = () => {}
 export const atual = () => obra
 const arte = $('arte'), folha = $('folha'), palco = $('palco'), leitor = $('leitor')
@@ -88,7 +88,7 @@ async function criarRoteiro(o, d, p, aviso, lona) {
       espia = setTimeout(() => { aoLado = pedirVisao(lona, o.manga, null); aoLado.catch(() => {}) }, 8000)
       const ant = await banco.ler('roteiros', o.id + ':' + (p - 1))
       falas = await IA.analisar(lona, { titulo: o.titulo + (o.serie ? ' (' + o.serie + ')' : ''), manga: o.manga, conhecidos: extras.slice(-40), emocoes: Object.keys(D.EMOCOES), antes: ant?.falas?.slice(-3).map(f => f.quem + ': ' + f.texto).join(' | ') })
-      quadros = [...new Map(falas.map(f => [String(f.quadro), f.quadro])).values()]; feito = 'ia'
+      D.conferirIA(falas); quadros = [...new Map(falas.map(f => [String(f.quadro), f.quadro])).values()]; feito = 'ia'
     } catch (e) { console.warn(e); recado(e.message + '. O leitor do aparelho assumiu.') } finally { clearTimeout(espia) }
     if (!feito) {
       if (aoLado) aviso?.('Terminando de ler a página'); const r = await (aoLado || pedirVisao(lona, o.manga, aviso)); quadros = r.quadros
