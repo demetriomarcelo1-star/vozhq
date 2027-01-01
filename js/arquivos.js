@@ -76,7 +76,7 @@ export async function pintarImagem(blob, c, alvo = 1500) {
 const limpo = s => s.replace(/\s+/g, ' ').trim()
 function simples(t) {
   t = t.replace(/\r/g, ''); const ps = /\n\s*\n/.test(t) ? t.split(/\n\s*\n/).map(p => p.replace(/\n(?=[—–-]\s)/g, '\u0001').replace(/\n/g, ' ')).flatMap(p => p.split('\u0001')) : t.split('\n')
-  return { blocos: ps.map(limpo).filter(Boolean).map(p => /^#{1,4} /.test(p) || /^(?:cap[íi]tulo|parte|pr[óo]logo|ep[íi]logo)\b.{0,60}$/i.test(p) ? { t: 'h', s: p.replace(/^#+ /, '') } : { t: 'p', s: p.replace(/[*_`]{1,3}(\S)/g, '$1').replace(/(\S)[*_`]{1,3}/g, '$1') }) }
+  return { blocos: ps.map(p => p.includes('\v') ? p.split('\v').map(limpo).filter(Boolean).join('\n') : limpo(p)).filter(Boolean).map(p => /^#{1,4} /.test(p) || /^(?:cap[íi]tulo|parte|pr[óo]logo|ep[íi]logo)\b.{0,60}$/i.test(p) ? { t: 'h', s: p.replace(/^#+ /, '') } : { t: 'p', s: p.replace(/[*_`]{1,3}(\S)/g, '$1').replace(/(\S)[*_`]{1,3}/g, '$1') }) }
 }
 function doDom(raiz) { const b = []; for (const n of raiz.querySelectorAll('h1,h2,h3,h4,p,li,blockquote>div,div')) { if (n.tagName.toLowerCase() === 'div' && n.querySelector('p,div,h1,h2,h3,li')) continue; const h = /^h/i.test(n.tagName), li = n.tagName.toLowerCase() === 'li'; for (const br of n.querySelectorAll('br')) br.replaceWith('\u0001'); for (const x of h ? [n.textContent.replace(/\u0001/g, ' ')] : n.textContent.split('\u0001')) { const s = limpo(x); if (s) b.push({ t: h ? 'h' : 'p', s, ...li && { li } }) } } return b }
 function html(t) { const d = new DOMParser().parseFromString(t, 'text/html'); d.querySelectorAll('script,style,nav').forEach(n => n.remove()); return { blocos: doDom(d.body) } }

@@ -285,7 +285,7 @@ function palavra(f, k) {
   anotarDita(f, k)
   const ss = $('textoFala').children; for (const s of $('textoFala').querySelectorAll('.agora')) s.className = 'foi'; const s = ss[k]; if (s) { s.className = 'agora'; const t = $('textoFala'); if (s.offsetTop - t.offsetTop > t.scrollTop + t.clientHeight - 34) t.scrollTop = s.offsetTop - t.offsetTop - 30 }
   const ws = f.texto.split(/\s+/).filter(Boolean)
-  if (doc.tipo === 'texto') { const a = $('prosa').querySelector('.on'); if (a) { a.replaceChildren(ws.slice(0, k).join(' ') + (k ? ' ' : ''), el('mark', {}, ws[k]), (k < ws.length - 1 ? ' ' : '') + ws.slice(k + 1).join(' ')); rolarProsa(a.querySelector('mark')) } return }
+  if (doc.tipo === 'texto') { const a = $('prosa').querySelector('.on'); if (a) { const vao = f.texto.trim().split(/\S+/).slice(1); a.replaceChildren(ws.slice(0, k).map((w, i) => w + vao[i]).join(''), el('mark', {}, ws[k]), ws.slice(k + 1).map((w, i) => vao[k + i] + w).join('')); rolarProsa(a.querySelector('mark')) } return }
   const ls = linhasDe(f); if (!ls.length || !f.linhas?.length) return
   const tot = ls.reduce((s, l) => s + l.n, 0), car = ws.join(' ').length, a = ws.slice(0, k).join(' ').length + (k ? 1 : 0), ini = a / car * tot, fim = (a + ws[k].length) / car * tot; let c = 0, m = $('marcas').querySelector('.agora'); if (!m) $('marcas').append(m = el('i', { class: 'agora' }))
   const meio = (ini + fim) / 2; for (const l of ls) { if (meio <= c + l.n || l === ls.at(-1)) { const b = l.caixa, w = b[2] - b[0], x0 = Math.max(0, (ini - c) / l.n), x1 = Math.min(1, (fim - c) / l.n); poe(m, [b[0] + w * x0, b[1], b[0] + w * Math.max(x1, x0 + .06), b[3]]); break } c += l.n }
