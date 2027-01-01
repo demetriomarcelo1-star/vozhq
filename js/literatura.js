@@ -3,7 +3,7 @@
 import * as banco from './banco.js'
 import { el, recado } from './util.js'
 import { SITE } from './atualizar.js'
-const VER = 1, PASTA = 'literatura/', FEITO = 'literatura'
+const VER = 1, DIC = 2, PASTA = 'literatura/', FEITO = 'literatura'
 /** A voz que narra a Literatura e preside o Tribunal. As outras estantes têm a sua. */
 export const NARRADOR = 'helena'
 export const ESCOLAS = [
@@ -11,13 +11,22 @@ export const ESCOLAS = [
 /** livro: o texto inteiro vem no app. Sem ele, a obra ainda tem direitos autorais: entra pela HQ ou pelo arquivo da própria pessoa. */
 export const OBRAS = [
   { id: 'trovadorismo', t: 'Trovadorismo e Humanismo', autor: '', ano: 1198, esc: 0, k: 'trovadorismo|humanismo|barca do inferno|gil vicente' },
+  { id: 'moreninha', t: 'A Moreninha', autor: 'Joaquim Manuel de Macedo', ano: 1844, esc: 1, k: 'moreninha', livro: 1 },
   { id: 'novico', t: 'O Noviço', autor: 'Martins Pena', ano: 1845, esc: 1, k: 'novico', livro: 1 },
   { id: 'sargento', t: 'Memórias de um Sargento de Milícias', autor: 'Manuel Antônio de Almeida', ano: 1854, esc: 1, k: 'sargento de milicias', livro: 1 },
+  { id: 'guarani', t: 'O Guarani', autor: 'José de Alencar', ano: 1857, esc: 1, k: 'guarani|guarany', livro: 1 },
+  { id: 'ursula', t: 'Úrsula', autor: 'Maria Firmina dos Reis', ano: 1859, esc: 1, k: 'ursula', livro: 1 },
+  { id: 'luciola', t: 'Lucíola', autor: 'José de Alencar', ano: 1862, esc: 1, k: 'luciola', livro: 1 },
   { id: 'inocencia', t: 'Inocência', autor: 'Visconde de Taunay', ano: 1872, esc: 1, k: 'inocencia', livro: 1 },
   { id: 'seminarista', t: 'O Seminarista', autor: 'Bernardo Guimarães', ano: 1872, esc: 1, k: 'seminarista', livro: 1 },
+  { id: 'helena', t: 'Helena', autor: 'Machado de Assis', ano: 1876, esc: 1, k: 'helena', livro: 1 },
+  { id: 'padre-amaro', t: 'O Crime do Padre Amaro', autor: 'Eça de Queirós', ano: 1875, esc: 2, k: 'padre amaro', livro: 1 },
   { id: 'bras-cubas', t: 'Memórias Póstumas de Brás Cubas', autor: 'Machado de Assis', ano: 1881, esc: 2, k: 'bras cubas', livro: 1 },
+  { id: 'alienista', t: 'O Alienista', autor: 'Machado de Assis', ano: 1882, esc: 2, k: 'alienista', livro: 1 },
+  { id: 'maias', t: 'Os Maias', autor: 'Eça de Queirós', ano: 1888, esc: 2, k: 'os maias', livro: 1 },
   { id: 'ateneu', t: 'O Ateneu', autor: 'Raul Pompeia', ano: 1888, esc: 2, k: 'ateneu', livro: 1 },
   { id: 'quincas-borba', t: 'Quincas Borba', autor: 'Machado de Assis', ano: 1891, esc: 2, k: 'quincas borba', livro: 1 },
+  { id: 'missa-do-galo', t: 'Missa do Galo', autor: 'Machado de Assis', ano: 1894, esc: 2, k: 'missa do galo', livro: 1 },
   { id: 'pai-contra-mae', t: 'Pai contra Mãe', autor: 'Machado de Assis', ano: 1906, esc: 2, k: 'pai contra mae', livro: 1 },
   { id: 'mulato', t: 'O Mulato', autor: 'Aluísio Azevedo', ano: 1881, esc: 3, k: 'o mulato', livro: 1 },
   { id: 'macunaima', t: 'Macunaíma', autor: 'Mário de Andrade', ano: 1928, esc: 4, k: 'macunaima', livro: 1 },
@@ -59,8 +68,8 @@ export async function porNaEstante(obras, todos) {
   }
   await banco.salvar('geral', FEITO, { ...f, postos: [...new Set([...f.postos, ...novos.map(w => w.id)])] })
 }
-async function buscar(nome, tipo) {
-  for (const b of ['./', SITE]) try { const r = await fetch(b + PASTA + nome + '?v=' + VER); if (r.ok && !/text\/html/.test(r.headers.get('content-type') || '')) return new Blob([await r.arrayBuffer()], { type: tipo }) } catch {}
+async function buscar(nome, tipo, v = VER) {
+  for (const b of ['./', SITE]) try { const r = await fetch(b + PASTA + nome + '?v=' + v); if (r.ok && !/text\/html/.test(r.headers.get('content-type') || '')) return new Blob([await r.arrayBuffer()], { type: tipo }) } catch {}
   throw Error(navigator.onLine ? 'Não consegui baixar este livro agora. Tente de novo daqui a pouco.' : 'Conecte-se à internet para baixar este livro pela primeira vez.')
 }
 export async function arquivo(o, diz) {
@@ -70,7 +79,7 @@ export async function arquivo(o, diz) {
 }
 export async function capa(o) { const b = await buscar(obraDoId(o.id).id + '.webp', 'image/webp'); await banco.salvar('capas', o.id, b).catch(() => {}); return b }
 /** Palavras antigas destes livros e o sentido que tinham (Cândido de Figueiredo, 1913). */
-export const epoca = async () => { try { return JSON.parse(await (await buscar('epoca.json', 'application/json')).text()) } catch { throw Error('Não consegui abrir o dicionário. Confira a internet e tente de novo.') } }
+export const epoca = async () => { try { return JSON.parse(await (await buscar('epoca.json', 'application/json', DIC)).text()) } catch { throw Error('Não consegui abrir o dicionário. Confira a internet e tente de novo.') } }
 /** Capítulos de um livro aberto: [{ t, p }], com a página onde cada um começa. */
 export const capitulos = paginas => paginas.flatMap((pg, i) => pg.filter(b => b.t === 'h').map(b => ({ t: b.s, p: i + 1 }))).slice(1)
 export const convite = jogar => el('div', { class: 'conviteTribunal' }, el('div', {}, el('b', {}, 'Tribunal Literário'), el('span', {}, 'Os personagens vão a julgamento. Você acusa ou defende, com provas do livro.')), el('button', { class: 'cheio', onclick: jogar }, 'Entrar no tribunal'))

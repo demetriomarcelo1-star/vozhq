@@ -104,7 +104,8 @@ export function colar(a, b) {
 const PONTOS = '\\s*(?:[.…·•_]\\s?){4,}\\s*', NUM = '(\\d{1,4}|[ivxl]{1,6})', ITEM_SUM = new RegExp('^(.*?\\p{L}.*?)' + PONTOS + NUM + '\\s*$', 'u'), ITENS_SUM = new RegExp('(\\S.*?)' + PONTOS + NUM + '(?!\\p{L}|\\d)', 'gu')
 const itemSumario = (t, n) => t.trim().replace(/[\s.…·_,:;-]+$/, '') + (/[!?]\s*$/.test(t) ? ' ' : '. ') + 'Página ' + n + '.'
 /** A fala guardada por uma versão antiga ainda traz o sumário colado? */
-export const sumarioColado = s => (s.match(ITENS_SUM) || []).length > 2
+const TEM_PONTOS = /(?:[.…·•_]\s?){4}/, itensSum = s => TEM_PONTOS.test(s) ? [...s.matchAll(ITENS_SUM)] : [] // sem quatro pontinhos seguidos não há item: poupa a busca lenta num livro inteiro
+export const sumarioColado = s => itensSum(s).length > 2
 const crescente = l => l.filter((n, k) => !k || n >= l[k - 1]).length >= l.length * .8
 /** Marca as linhas do sumário de uma página e junta o número que veio solto na margem direita. */
 function acharSumario(linhas) {
@@ -118,8 +119,8 @@ function acharSumario(linhas) {
 }
 /** Arquivos que gravam cada linha como se fosse um parágrafo: junta de novo o que é da mesma frase. */
 export function juntarLinhas(blocos) {
-  const nsum = blocos.reduce((s, b) => s + (b.s.match(ITENS_SUM) || []).length, 0)
-  if (nsum > 2) blocos = blocos.flatMap(b => { const ms = [...b.s.matchAll(ITENS_SUM)]; if (!ms.length) return [b]; const fim = ms.at(-1).index + ms.at(-1)[0].length, r = b.s.slice(fim).trim(); return [...ms.map((m, k) => ({ ...b, novo: b.novo && !k, li: true, s: itemSumario(m[1], m[2]) })), ...(r ? [{ ...b, novo: false, s: r }] : [])] })
+  const nsum = blocos.reduce((s, b) => s + itensSum(b.s).length, 0)
+  if (nsum > 2) blocos = blocos.flatMap(b => { const ms = itensSum(b.s); if (!ms.length) return [b]; const fim = ms.at(-1).index + ms.at(-1)[0].length, r = b.s.slice(fim).trim(); return [...ms.map((m, k) => ({ ...b, novo: b.novo && !k, li: true, s: itemSumario(m[1], m[2]) })), ...(r ? [{ ...b, novo: false, s: r }] : [])] })
   const ps = blocos.filter(b => b.t === 'p' && !b.li); let quebras = 0; for (let i = 1; i < blocos.length; i++) { const a = blocos[i - 1], b = blocos[i]; if (a.t === 'p' && b.t === 'p' && !a.li && !b.li && a.s.length > 24 && aberta(a.s) && MINUSCULA.test(b.s) && !ITEM.test(b.s)) quebras++ }
   const tam = ps.map(b => b.s.length).sort((a, b) => a - b), L = tam[Math.floor(tam.length * .9)] || 0, partido = L < 170 && quebras >= 2 && quebras > ps.length * .1, out = []
   for (let k = 0; k < blocos.length; k++) {
