@@ -3,7 +3,7 @@
 import * as banco from './banco.js'
 import { el, recado } from './util.js'
 import { SITE } from './atualizar.js'
-const VER = 1, DIC = 2, PASTA = 'literatura/', FEITO = 'literatura'
+const VER = 1, DIC = 2, verDe = w => w.v || VER, PASTA = 'literatura/', FEITO = 'literatura'
 /** A voz que narra a Literatura e preside o Tribunal. As outras estantes têm a sua. */
 export const NARRADOR = 'helena'
 export const ESCOLAS = [
@@ -11,7 +11,7 @@ export const ESCOLAS = [
 /** livro: o texto inteiro vem no app. Sem ele, a obra ainda tem direitos autorais: entra pela HQ ou pelo arquivo da própria pessoa. */
 export const OBRAS = [
   { id: 'trovadorismo', t: 'Trovadorismo e Humanismo', autor: '', ano: 1198, esc: 0, k: 'trovadorismo|humanismo|barca do inferno|gil vicente' },
-  { id: 'moreninha', t: 'A Moreninha', autor: 'Joaquim Manuel de Macedo', ano: 1844, esc: 1, k: 'moreninha', livro: 1 },
+  { id: 'moreninha', t: 'A Moreninha', autor: 'Joaquim Manuel de Macedo', ano: 1844, esc: 1, k: 'moreninha', livro: 1, v: 2 },
   { id: 'novico', t: 'O Noviço', autor: 'Martins Pena', ano: 1845, esc: 1, k: 'novico', livro: 1 },
   { id: 'sargento', t: 'Memórias de um Sargento de Milícias', autor: 'Manuel Antônio de Almeida', ano: 1854, esc: 1, k: 'sargento de milicias', livro: 1 },
   { id: 'guarani', t: 'O Guarani', autor: 'José de Alencar', ano: 1857, esc: 1, k: 'guarani|guarany', livro: 1 },
@@ -58,12 +58,12 @@ export async function porNaEstante(obras, todos) {
   const f = await banco.ler('geral', FEITO) || { postos: [] }, novos = []
   for (const w of OBRAS) {
     if (!w.livro) continue; const id = 'casa-lit-' + w.id, o = obras.find(o => o.id === id)
-    if (o) { if (o.nver !== VER) { await banco.apagar('arquivos', id); await banco.apagar('capas', id); o.nver = VER; await banco.salvar('obras', id, o) } continue }
+    if (o) { if (o.nver !== verDe(w)) { await banco.apagar('arquivos', id); await banco.apagar('capas', id); o.nver = verDe(w); await banco.salvar('obras', id, o) } continue }
     if (todos || !f.postos.includes(w.id)) novos.push(w)
   }
   if (!novos.length) return
   for (const w of novos) {
-    const o = { id: 'casa-lit-' + w.id, nativa: 'literatura', nver: VER, titulo: w.t, serie: '', serieFixa: true, pasta: 'Literatura / ' + ESCOLAS[w.esc][0], arquivo: w.t + '.txt', estante: 'livro', classe: 'livro', texto: true, pub: { d: String(w.ano), de: 'arquivo' }, elenco: {}, adicionada: Date.now() }
+    const o = { id: 'casa-lit-' + w.id, nativa: 'literatura', nver: verDe(w), titulo: w.t, serie: '', serieFixa: true, pasta: 'Literatura / ' + ESCOLAS[w.esc][0], arquivo: w.t + '.txt', estante: 'livro', classe: 'livro', texto: true, pub: { d: String(w.ano), de: 'arquivo' }, elenco: {}, adicionada: Date.now() }
     await banco.salvar('obras', o.id, o); obras.push(o)
   }
   await banco.salvar('geral', FEITO, { ...f, postos: [...new Set([...f.postos, ...novos.map(w => w.id)])] })
@@ -74,7 +74,7 @@ async function buscar(nome, tipo, v = VER) {
 }
 export async function arquivo(o, diz) {
   let b = await banco.ler('arquivos', o.id)
-  if (!b) { diz?.('Baixando o livro, só desta vez'); b = await buscar(obraDoId(o.id).id + '.txt', 'text/plain'); await banco.salvar('arquivos', o.id, b).catch(() => recado('O aparelho está sem espaço. Dá para ler agora, mas o livro não ficou guardado.', 9000)) }
+  if (!b) { diz?.('Baixando o livro, só desta vez'); b = await buscar(obraDoId(o.id).id + '.txt', 'text/plain', verDe(obraDoId(o.id))); await banco.salvar('arquivos', o.id, b).catch(() => recado('O aparelho está sem espaço. Dá para ler agora, mas o livro não ficou guardado.', 9000)) }
   return new File([b], o.arquivo)
 }
 export async function capa(o) { const b = await buscar(obraDoId(o.id).id + '.webp', 'image/webp'); await banco.salvar('capas', o.id, b).catch(() => {}); return b }
