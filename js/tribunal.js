@@ -39,9 +39,15 @@ const botao = (t, f, c = 'cheio') => el('button', { class: c, onclick: f }, t)
 const passos = n => el('ol', { class: 'tribPassos', 'aria-label': 'Etapas do julgamento' }, ['Abertura', 'Testemunhas', 'Palavra', 'Alegações', 'Júri'].map((t, i) => el('li', { class: i < n ? 'feito' : i === n ? 'agora' : '', 'aria-current': i === n ? 'step' : null }, t)))
 const obraDoCaso = c => LIT.OBRAS.find(o => o.id === c.id)
 
+/** Acha o caso pelo nome do réu. Só vale quando um réu combina mais que todos os outros. */
+function peloReu(q) {
+  const ps = t => sem(t).split(/[^a-z0-9]+/).filter(p => p.length > 2 && !/^(dos?|das?|que|com|caso|reu|dom|dona|senhora?|seu)$/.test(p)), quer = new Set(ps(q))
+  const l = CASOS.map(c => { const n = ps(c.reu), h = n.filter(p => quer.has(p)).length; return [h && h - (n.length - h) / 100, c] }).sort((a, b) => b[0] - a[0])
+  return l[0][0] && l[0][0] > l[1][0] ? l[0][1] : null
+}
 export async function abrir({ caso, obras, abrirObra }) {
   amb = { obras, abrirObra }; if (L.atual()) L.parar(); montar(); placar = await banco.ler('geral', 'tribunal') || { casos: {} }; if (!tela.open) tela.showModal()
-  const q = ' ' + sem(caso).replace(/[^a-z0-9]+/g, ' ').trim() + ' ', c = q.trim() && CASOS.find(c => c.id === caso || obraDoCaso(c).k.split('|').some(k => q.includes(' ' + k + ' ')) || q.includes(' ' + sem(obraDoCaso(c).t) + ' ')); c ? lado(c) : sala()
+  const q = ' ' + sem(caso).replace(/[^a-z0-9]+/g, ' ').trim() + ' ', c = q.trim() && CASOS.find(c => c.id === caso || obraDoCaso(c).k.split('|').some(k => q.includes(' ' + k + ' ')) || q.includes(' ' + sem(obraDoCaso(c).t) + ' ')) || q.trim() && peloReu(q); c ? lado(c) : sala()
 }
 export const fecharTribunal = () => tela?.open && tela.close()
 
