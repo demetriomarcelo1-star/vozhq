@@ -5,12 +5,12 @@ Valem para toda mudança, de quem quer que seja. Se um pedido novo bater de fren
 ## 1. O que nunca pode acontecer
 1. **Nenhuma função some.** Botão, comando do Bitoca, tópico do guia ou tela que já existe continua funcionando. Só sai se o dono pedir.
 2. **Nada do usuário é apagado ou regravado sem ele pedir.** Isso inclui revistas, página, elenco, correções, dicionário e o que o Bitoca aprendeu. O banco `vozhq-dublagem` e suas cinco gavetas mantêm nome e formato; campo novo pode entrar, campo antigo não muda de sentido.
-3. **As leituras não se misturam:** HQ (elenco e narrador), livro (um narrador só), documento, Bíblia e Bitoca. Mudança em uma não altera as outras.
+3. **As leituras não se misturam:** HQ (elenco e narrador), livro (um narrador só), documento, Bíblia e Bitoca. A Literatura é uma estante: o livro dela é lido como livro, a HQ dela como HQ, e nada dela muda as outras estantes. No Tribunal, citação só de obra em domínio público, sempre ao pé da letra; o arquivo de obra protegida nunca é publicado. Mudança em uma não altera as outras.
 4. **Nada particular é publicado:** revistas, páginas, capas, lista de títulos, e-mail, senhas, chave de assinatura ou chave de IA.
 5. **O app continua gratuito e abre sem internet.** IA e nuvem são ajuda: se falharem, a leitura segue sem elas.
 
 ## 2. Como mudar
-0. **Regra de ouro: mexeu numa parte, as outras saem iguais.** O app é dividido em partes (`areas.json`): hq, livro, doc, biblia, bitoca, estante, janelas, nuvem, voz, seguranca e guia. Quem publica diz quais partes foram pedidas. O **espelho** usa o app do ar e o novo do mesmo jeito e compara falas, vozes, telas, janelas e respostas. Diferença em parte não pedida barra a publicação. Nunca declare uma parte só para o espelho passar: ou o dono pediu, ou é defeito.
+0. **Regra de ouro: mexeu numa parte, as outras saem iguais.** O app é dividido em partes (`areas.json`): hq, livro, doc, biblia, bitoca, estante, literatura, jogo, janelas, nuvem, voz, seguranca e guia. Quem publica diz quais partes foram pedidas. O **espelho** usa o app do ar e o novo do mesmo jeito e compara falas, vozes, telas, janelas e respostas. Diferença em parte não pedida barra a publicação. Nunca declare uma parte só para o espelho passar: ou o dono pediu, ou é defeito.
 1. Uma mudança por vez. Termine a anterior ou faça em paralelo, sem misturar assuntos.
 2. Mexa só no que o pedido exige.
 3. O que muda na estante é calculado na hora de mostrar, sem regravar as obras.

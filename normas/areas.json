@@ -42,6 +42,14 @@
   "estantes.js",
   "acervo.js"
  ],
+ "literatura": [
+  "literatura.js",
+  "literatura/"
+ ],
+ "jogo": [
+  "tribunal.js",
+  "casos.js"
+ ],
  "janelas": [
   "personagens.js",
   "partilha.js",

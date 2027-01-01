@@ -21,6 +21,10 @@ ia-muda|cd testes; node presa.cjs muda
 chave|cd testes; node chave.cjs
 android|cd testes; node nativo.cjs
 leituras|cd testes; node leituras.cjs
+literatura|cd testes; node literatura.cjs
+provas|cd testes; node tribunal-provas.mjs
+tribunal|cd testes; node tribunal.cjs
+tribunal-voz|cd testes; node tribunalvoz.cjs
 L
 roda() { n=${1%%|*}; c=${1#*|}; for v in 1 2; do timeout 170 bash -c "$c" > "$2/$n" 2>&1; s=$?; if [ $s = 0 ] && ! grep -qE '^(PE|ERRO|FALHOU)' "$2/$n"; then echo "ok  $n"; return; fi; done; echo "FALHOU $n"; grep -E '^(PE|ERRO|FALHOU)|^  ' "$2/$n" | head -8; } # repete uma vez: máquina lenta não é defeito
 export -f roda; xargs -P 3 -d '\n' -I{} bash -c 'roda "$1" "$2"' _ {} "$R" < $R/l | tee $R/fim

@@ -29,7 +29,7 @@ async function abrir(o, { pagina, inicio, dublar = true } = {}) {
   if (dublar && !L.depurar().tocando) L.rodar(); if (!dublar && L.depurar().tocando) L.parar()
   return `Abri ${o.titulo}, página ${p}` + (dublar ? ', dublando' : '')
 }
-const TELAS = { ajustes: 'os ajustes', nuvem: 'a nuvem', meudrive: 'o seu Drive', personagens: 'os personagens', dicionario: 'o dicionário', fonemas: 'os fonemas', historico: 'o histórico', novidades: 'as novidades', ajuda: 'o guia', adicionar: 'a tela de adicionar', repetidas: 'a busca de repetidas', receber: 'a tela de receber', vozes: 'as vozes', aparelhos: 'os seus aparelhos', compartilhar: 'a tela de compartilhar' }
+const TELAS = { ajustes: 'os ajustes', nuvem: 'a nuvem', meudrive: 'o seu Drive', personagens: 'os personagens', dicionario: 'o dicionário', fonemas: 'os fonemas', historico: 'o histórico', novidades: 'as novidades', ajuda: 'o guia', adicionar: 'a tela de adicionar', repetidas: 'a busca de repetidas', receber: 'a tela de receber', vozes: 'as vozes', aparelhos: 'os seus aparelhos', compartilhar: 'a tela de compartilhar', literatura: 'a estante de Literatura', tribunal: 'o jogo Tribunal Literário' }
 async function controlar(acao, pagina) {
   const o = aberta(), d = L.depurar()
   if (acao === 'pausar') { L.parar(); return 'Pausei' }

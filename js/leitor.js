@@ -9,6 +9,7 @@ import * as D from './diretor.js'
 import * as A from './audio.js'
 import * as IA from './ia.js'
 import { estanteDe } from './estantes.js'
+import { ehLivroDaCasa, ehLiteratura, NARRADOR as NARRADOR_LITERATURA, capitulos } from './literatura.js'
 import * as CB from './casabiblia.js'
 import { falasBiblia, generoDe, lugarBiblia, verbetesDaPagina } from './biblia.js'
 import { abrir as abrirArquivo, prosa, paragrafosPdf, completarPagina, sumarioColado, qualTroca, ilegivel } from './arquivos.js'
@@ -125,11 +126,12 @@ export async function textoDaPagina(d, p, giro = 0) { if (d.texto && !giro) { co
 /** Livro e documento: um narrador só, do começo ao fim, em tom natural. Vale também para páginas já lidas. */
 export const umNarrador = o => !!o?.biblia || leituraDe(o) === 'doc' || leituraDe(o) === 'livro' && op.umNarrador !== false
 const daObra = (fs, o) => umNarrador(o) ? fs.map(f => ({ ...f, quem: 'Narrador', emocao: f.travado ? f.emocao : 'Natural', forca: f.travado ? f.forca : .5, certeza: 1 })) : fs
-const chaveNarrador = o => o?.biblia ? 'vozhq.narradorBiblia' : ({ livro: 'vozhq.narradorLivro', doc: 'vozhq.narradorDoc' })[leituraDe(o)] || 'vozhq.narrador'
+const literario = o => ehLiteratura(o) && leituraDe(o) === 'livro'
+const chaveNarrador = o => o?.biblia ? 'vozhq.narradorBiblia' : literario(o) ? 'vozhq.narradorLiteratura' : ({ livro: 'vozhq.narradorLivro', doc: 'vozhq.narradorDoc' })[leituraDe(o)] || 'vozhq.narrador'
 const NARRADOR_BIBLIA = 'seu_nilo' // escolha do dono do app, um pouco mais viva que o natural dele
 const NARRADOR_LIVRO = 'helena' // de dez vozes, a mais brasileira nas vogais fracas e no L final, sem chiado no S, com 2 palavras trocadas em 273
 export function garantirPapel(o, f) {
-  if (f.quem === 'Narrador' && umNarrador(o) && o.elenco.Narrador?.livro !== 2) { const de = o.elenco.Narrador, sua = de && !['augusto', 'cecilia'].includes(de.voz) && de.voz !== localStorage.getItem('vozhq.narrador'); return o.elenco.Narrador = { ...(sua ? de : { voz: localStorage.getItem(chaveNarrador(o)) || (o.biblia ? NARRADOR_BIBLIA : NARRADOR_LIVRO), tom: o.biblia ? 1.05 : 1, ritmo: o.biblia ? 1.05 : 1, efeito: null }), livro: 2 } } // a voz que você escolheu à mão fica
+  if (f.quem === 'Narrador' && umNarrador(o) && o.elenco.Narrador?.livro !== 2) { const de = o.elenco.Narrador, sua = de && !['augusto', 'cecilia'].includes(de.voz) && de.voz !== localStorage.getItem('vozhq.narrador'); return o.elenco.Narrador = { ...(sua ? de : { voz: localStorage.getItem(chaveNarrador(o)) || (o.biblia ? NARRADOR_BIBLIA : literario(o) ? NARRADOR_LITERATURA : NARRADOR_LIVRO), tom: o.biblia ? 1.05 : 1, ritmo: o.biblia ? 1.05 : 1, efeito: null }), livro: 2 } } // a voz que você escolheu à mão fica
   if (f.quem === 'Narrador' && o.biblia && ['helena', 'elias'].includes(o.elenco.Narrador.voz) && !localStorage.getItem('vozhq.narradorBiblia')) { Object.assign(o.elenco.Narrador, { voz: NARRADOR_BIBLIA, tom: 1.05, ritmo: 1.05, efeito: null }) } // Bíblia aberta antes com a voz antiga; a voz escolhida à mão fica
   const p = o.elenco[f.quem]; if (p && !(p.auto && /^Voz \d/.test(f.quem) && ['otavio', 'morgana'].includes(p.voz) && !/divino|monstro/.test(p.auto)) && !(p.auto && E.reconhecer(f.quem)?.novo)) return p
   if (f.quem === 'Narrador') return o.elenco[f.quem] = { voz: localStorage.getItem('vozhq.narrador') || 'augusto', tom: 1, ritmo: 1, efeito: null }
@@ -183,7 +185,7 @@ export async function abrir(o, arquivo, sair) {
   $('obraTitulo').textContent = o.titulo; folha.hidden = true; $('prosa').hidden = true; situar('Abrindo'); esperar('Abrindo a obra'); falas = []; desenharRoteiro(); $('legenda').hidden = true; leitor.classList.remove('limpo')
   A.ligar(); A.aquecer().catch(e => console.warn('voz', e)); prepararTexto()
   try {
-    const f = await arquivo(s => obra === o && esperar(s)); if (obra !== o) return; esperar('Abrindo a obra'); const d = await abrirArquivo(f); if (obra !== o) return d.fechar?.(); doc = d; if (d.biblia) o.biblia = true; $('bSumario').hidden = !d.sumario; $('bDicionario').hidden = !d.verbetes?.length; leitor.classList.toggle('biblia', !!d.biblia); if (d.biblia) await CB.comecar(d, o); if (doc.tipo === 'texto') acharLugar(o, doc); o.total = doc.total; o.visto = Date.now()
+    const f = await arquivo(s => obra === o && esperar(s)); if (obra !== o) return; esperar('Abrindo a obra'); const d = await abrirArquivo(f); if (obra !== o) return d.fechar?.(); doc = d; if (d.biblia) o.biblia = true; $('bSumario').hidden = !d.sumario && !(ehLivroDaCasa(o) && capitulos(d.paginas).length > 1); $('bDicionario').hidden = !d.verbetes?.length; leitor.classList.toggle('biblia', !!d.biblia); if (d.biblia) await CB.comecar(d, o); if (doc.tipo === 'texto') acharLugar(o, doc); o.total = doc.total; o.visto = Date.now()
     $('pagina').max = doc.total; const ehTexto = doc.tipo === 'texto'; folha.hidden = ehTexto; $('prosa').hidden = !ehTexto; $('modo').hidden = ehTexto
     await irPagina(Math.min(o.pagina || 1, doc.total), o.fala || 0)
   } catch (e) { console.error(e); if (obra !== o) return; esperar(); falhou = e.message || String(e); recado('Não consegui abrir: ' + falhou, 6000); await sairLeitor() }
@@ -302,7 +304,10 @@ function ensinarJeito(q, licao) {
 }
 /** Como esta obra é lida, conforme a estante: HQ é dublada, livro é narrado, documento é lido em tom neutro. O Bitoca tem o jeito dele, em bitoca.js. */
 export const leituraDe = o => !o || o.demo ? 'hq' : estanteDe(o)
-const modoDaObra = () => { if (doc?.biblia) return { ...op, leitura: 'biblia', capricho: true, atuacao: 0, ritmo: op.ritmo * .96 }; const leitura = leituraDe(obra); return leitura === 'hq' ? { ...op, leitura } : leitura === 'doc' ? { ...op, leitura, capricho: true, atuacao: 0, ritmo: op.ritmo * .97 } : { ...op, leitura, capricho: true, atuacao: umNarrador(obra) ? Math.min(op.atuacao, .6) : op.atuacao } }
+/** Literatura e Tribunal: a voz ganha mais expressão e, em aparelho rápido, o acabamento máximo (12 passos: nenhuma palavra trocada em 122). */
+let fino = false
+export const modoLiteratura = () => { const k = A.estado.custo; fino = !!k && k < (fino ? .4 : .2); return { ...op, leitura: 'livro', capricho: true, atuacao: Math.min(op.atuacao, .95), ...(fino ? { passos: 12 } : {}) } }
+const modoDaObra = () => { if (doc?.biblia) return { ...op, leitura: 'biblia', capricho: true, atuacao: 0, ritmo: op.ritmo * .96 }; if (literario(obra) && umNarrador(obra)) return modoLiteratura(); const leitura = leituraDe(obra); return leitura === 'hq' ? { ...op, leitura } : leitura === 'doc' ? { ...op, leitura, capricho: true, atuacao: 0, ritmo: op.ritmo * .97 } : { ...op, leitura, capricho: true, atuacao: umNarrador(obra) ? Math.min(op.atuacao, .6) : op.atuacao } }
 const prepara = f => A.preparar(vestir(f), garantirPapel(obra, f), modoDaObra())
 const sistema = f => { const p = garantirPapel(obra, f); return p.voz.startsWith('sys:') ? p.voz.slice(4) : '' }
 function gravarAntes(f, pr = 2) { if (sistema(f)) return; const p = prepara(f); if (p.partes.length) p.gravar(0, pr).catch(() => {}) }
@@ -471,7 +476,12 @@ let abrirMapa; export const ligarMapa = f => abrirMapa = f
 let abrirPartilha; export const ligarPartilha = f => abrirPartilha = f
 /** Página onde começa o capítulo: “Gênesis”, “11”. */
 export function lugarNoSumario(livro, cap) { const l = doc?.sumario?.find(x => x.nome === livro); return l ? (l.caps.find(c => String(c.n) === cap) || l).p : 0 }
-export function abrirSumario() { if (doc?.sumario) CB.abrirCasa(true) }
+export function abrirSumario() { if (doc?.sumario) CB.abrirCasa(true); else if (ehLivroDaCasa(obra)) abrirCapitulos() }
+/** Capítulos dos livros da estante de Literatura: a lista abre no capítulo em que a pessoa está. */
+function abrirCapitulos() {
+  if (tocando) parar(); const cs = capitulos(doc.paginas); let aqui = 0; cs.forEach((c, k) => { if (c.p <= n) aqui = k })
+  janela('Capítulos', el('div', { class: 'capitulos' }, cs.map((c, k) => el('button', { 'aria-current': k === aqui ? 'true' : null, onclick: () => { fechar(); irPagina(c.p) } }, el('span', {}, c.t), el('small', {}, 'pág. ' + c.p))))); document.querySelector('.capitulos [aria-current]')?.scrollIntoView({ block: 'center' })
+}
 $('bSumario').onclick = abrirSumario; $('marcarVerso').onclick = CB.marcar
 /** Vai ao versículo pedido: b é a posição do trecho na página. */
 async function irVersiculo(p, b, tocar) { const eu = doc; await irPagina(p, 0, false); if (doc !== eu) return; const k = b === undefined ? 0 : tocar ? b : Math.max(0, falas.findIndex(f => f.bloco === b)); if (tocar) tocarDe(Math.min(k, Math.max(0, falas.length - 1))); else if (k) mostrar(k, true) }
